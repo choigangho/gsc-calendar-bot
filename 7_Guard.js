@@ -146,18 +146,17 @@ function guardForget_(grade, eventId) {
 
 // ───────────────────────────── 가드 실행 ─────────────────────────────
 
-/** 3개 학년 캘린더를 점검하고, 한 일을 사람이 읽을 수 있는 문장 목록으로 반환합니다. */
+/** 1학년 공유 캘린더를 점검하고, 한 일을 사람이 읽을 수 있는 문장 목록으로 반환합니다. */
 function runGuard_(ownerEmail) {
   const report = [];
   const budget = { writes: 0 };
   const w = guardWindow_();
-  for (const g of [1, 2, 3]) {
-    const calId = getCalendarIdByGrade_(g);
-    if (!calId) continue;
+  const calId = getSharedCalendarId_();
+  if (calId) {
     try {
-      guardCalendar_(g, calId, ownerEmail, w, report, budget);
+      guardCalendar_(1, calId, ownerEmail, w, report, budget);
     } catch (e) {
-      console.warn(`${g}학년 가드 점검 실패: ${e.message}`);
+      console.warn(`1학년 가드 점검 실패: ${e.message}`);
     }
   }
   guardFlush_();
@@ -240,16 +239,15 @@ function acceptCalendarChanges() {
   try {
     const ownerEmail = Session.getEffectiveUser().getEmail().toLowerCase();
     const w = guardWindow_();
-    for (const g of [1, 2, 3]) {
-      const calId = getCalendarIdByGrade_(g);
-      if (!calId) continue;
+    const calId = getSharedCalendarId_();
+    if (calId) {
       const snap = {};
       for (const ev of listEvents_(calId, { timeMin: w.min.toISOString(), timeMax: w.max.toISOString() })) {
         const creator = String((ev.creator && ev.creator.email) || '').toLowerCase();
         if (!creator || creator === ownerEmail) snap[ev.id] = canon_(ev);
       }
-      guardState_[g] = { snap: snap, dirty: true };
-      console.log(`${g}학년: 일정 ${Object.keys(snap).length}개를 현재 상태로 확정`);
+      guardState_[1] = { snap: snap, dirty: true };
+      console.log(`1학년: 일정 ${Object.keys(snap).length}개를 현재 상태로 확정`);
     }
     guardFlush_();
   } finally {

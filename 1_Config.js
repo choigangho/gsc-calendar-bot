@@ -1,21 +1,22 @@
 /**
  * [모듈 1] 1_Config.gs
- * 상수, 설정 읽기, 초기 세팅(setupConfig), 트리거 관리
+ * 상수, 설정 읽기, 초기 세팅(setupConfig), 트리거 관리 (GSC 1학년 전용 + 개인 청소 분리)
  *
  * ⚠️ 시크릿(Slack 토큰, Gemini 키)은 코드에 두지 않습니다. Script Properties에만 저장하세요.
  * ⚠️ Apps Script에서는 이름이 `_`로 끝나지 않는 최상위 함수를 웹앱 방문자가
- *    google.script.run으로 호출할 수 있습니다. 그래서 내부 함수는 모두 `_`로 끝나고,
- *    공개 함수(setupConfig, pollSlack, migrateFromV1)는 여러 번 실행해도 안전하게 만들었습니다.
+ *    google.script.run으로 호출할 수 있습니다. 내부 함수는 모두 `_`로 끝납니다.
  */
 
 const ENTRY_YEAR = 2026; // 26학번
 const TZ = 'Asia/Seoul';
 const DEFAULT_CALENDAR_ID_GRADE_1 = '242f38cd3bdd94195bf3f9b67572fe96bfe3c64e4d7527288200d5331117b2d7@group.calendar.google.com';
 const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
+const GEMINI_FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+const DEFAULT_OWNER_KEYWORDS = ['최강호']; // Script Properties의 OWNER_NAME / OWNER_STUDENT_ID로 확장 가능
 const TRIGGER_HANDLER = 'pollSlack';
 
-// 학과 공지 채널. 이 밖의 채널에 올라온 글은 관리자 개인 메모로 취급합니다(v1과 동일).
-const PRIMARY_CHANNEL_ID = 'C0B068U7C7P';            // 26학번 전용 공지
+// 학과 공지 채널. 이 밖의 채널에 올라온 글은 관리자 개인 메모로 취급합니다.
+const PRIMARY_CHANNEL_ID = 'C0B068U7C7P';            // 26학번(1학년) 전용 공지
 const ANNOUNCEMENT_CHANNEL_IDS = ['C0B068U7C7P', 'C0A4YETPNDP'];
 
 const DEFAULT_STYLE_GUIDE = [
@@ -27,7 +28,8 @@ const DEFAULT_STYLE_GUIDE = [
   '- 🗣️ 일본어회화 (약칭: 회화/일본어회화, 담당: 후까 가요꼬 교수님) -> colorId: "4" (분홍)',
   '- 📖 일본어문법 (약칭: 문법/일본어문법, 담당: 박민정 교수님) -> colorId: "2" (초록)',
   '- 📝 [시험] 또는 ⏰ [마감] (JPT, JLPT, 중간/기말고사, 과제/신청 마감 등) -> colorId: "11" (빨강)',
-  '- 📚 학사일정 / 행사 / 특강 / 취업캠프 / 오리엔테이션 -> colorId: "6" (주황)'
+  '- 📚 학사일정 / 방학 / 행사 / 특강 / 취업캠프 / 오리엔테이션 -> colorId: "6" (주황)',
+  '- 🧹 [청소] (관리자 본인에게 해당하는 개인 청소 당번만 개인 캘린더로 등록) -> colorId: "10" (초록)'
 ].join('\n');
 
 // Slack 동기화에 꼭 필요한 Script Properties
@@ -41,6 +43,13 @@ function cfg_() {
   if (missing.length) {
     throw new Error('Script Properties에 다음 값이 없습니다: ' + missing.join(', '));
   }
+  const ownerKeywords = [all.OWNER_NAME, all.OWNER_STUDENT_ID]
+    .filter(Boolean)
+    .join(',')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+
   return {
     props: props,
     slackToken: all.SLACK_TOKEN,
@@ -48,6 +57,7 @@ function cfg_() {
     geminiKey: all.GEMINI_API_KEY,
     geminiModel: all.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
     ownerSlackId: all.OWNER_SLACK_USER_ID,
+    ownerKeywords: ownerKeywords.length ? ownerKeywords : DEFAULT_OWNER_KEYWORDS.slice(),
     workspaceUrl: all.SLACK_WORKSPACE_URL.replace(/\/+$/, ''),
     ownerEmail: Session.getEffectiveUser().getEmail().toLowerCase()
   };
@@ -65,49 +75,52 @@ function requireOwner_() {
   }
 }
 
-function getCalendarIdByGrade_(grade) {
+/** 1학년 공유 캘린더 ID */
+function getSharedCalendarId_() {
   const props = PropertiesService.getScriptProperties();
-  const g = Number(grade);
-  if (g === 2) return props.getProperty('CALENDAR_ID_2');
-  if (g === 3) return props.getProperty('CALENDAR_ID_3');
   return props.getProperty('CALENDAR_ID_1') || DEFAULT_CALENDAR_ID_GRADE_1;
 }
 
+/** 관리자 개인 기본 캘린더 ID (청소 당번 등 개인 일정용) */
+function getPersonalCalendarId_() {
+  return 'primary';
+}
+
+/** 하위 호환용: 1학년 캘린더만 반환 (2·3학년 미사용) */
+function getCalendarIdByGrade_(grade) {
+  return Number(grade) === 1 ? getSharedCalendarId_() : null;
+}
+
 /**
- * [초기 1회 실행] 학년별 캘린더 준비, 공개 읽기 해제, 5분 트리거 등록.
+ * [초기 1회 실행] 1학년 캘린더 준비, 공개 읽기 해제, 5분 트리거 등록.
  * 여러 번 실행해도 안전합니다(이미 있는 캘린더는 재사용).
  */
 function setupConfig() {
   requireOwner_();
   const props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('CALENDAR_ID_1')) {
-    props.setProperty('CALENDAR_ID_1', DEFAULT_CALENDAR_ID_GRADE_1);
-  }
+  const calId = getSharedCalendarId_();
+  props.setProperty('CALENDAR_ID_1', calId);
 
-  for (const g of [1, 2, 3]) {
-    const key = 'CALENDAR_ID_' + g;
-    const meta = {
-      summary: `GSC ${g}학년`, // 구독자 목록에서 학년이 구분되도록 이름을 다르게 둡니다
-      description: `영진전문대학교 글로벌시스템융합과(GSC) ${g}학년 시간표 및 공지 자동화 캘린더 (자동 복구 보호 중)`,
-      timeZone: TZ
-    };
-    const existingId = props.getProperty(key);
-    const existing = existingId ? calApi_('get', `/calendars/${enc_(existingId)}`, null, null, true) : null;
-    if (existing) {
-      calApi_('patch', `/calendars/${enc_(existingId)}`, meta);
-    } else {
-      const created = calApi_('post', '/calendars', meta);
-      props.setProperty(key, created.id);
-    }
-    disablePublicReaderRule_(props.getProperty(key));
+  const meta = {
+    summary: 'GSC 1학년',
+    description: '영진전문대학교 글로벌시스템융합과(GSC) 1학년 시간표 및 공지 자동화 캘린더 (자동 복구 보호 중)',
+    timeZone: TZ
+  };
+  const existing = calId ? calApi_('get', `/calendars/${enc_(calId)}`, null, null, true) : null;
+  if (existing) {
+    calApi_('patch', `/calendars/${enc_(calId)}`, meta);
+  } else {
+    const created = calApi_('post', '/calendars', meta);
+    props.setProperty('CALENDAR_ID_1', created.id);
   }
+  disablePublicReaderRule_(props.getProperty('CALENDAR_ID_1'));
 
   if (!props.getProperty('GRADE_OFFSET')) props.setProperty('GRADE_OFFSET', '0');
   ensureTrigger_();
 
   try {
     cfg_();
-    console.log('✅ 캘린더 준비 및 5분 트리거 등록 완료');
+    console.log('✅ 1학년 캘린더 준비 및 5분 트리거 등록 완료');
   } catch (e) {
     console.warn('⚠️ 캘린더는 준비됐지만 Slack 동기화 설정이 비어 있습니다: ' + e.message);
   }

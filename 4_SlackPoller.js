@@ -220,7 +220,7 @@ function notifyOwnerResult_(ctx, channelId, ts, result) {
 
   const lines = result.applied.map(a => a.skipped
     ? `• ⚠️ 건너뜀: ${a.title || '(제목 없음)'} — ${a.reason}`
-    : `• ${a.grade}학년 | ${a.kind} | ${a.title} | ${a.when}`);
+    : `• ${a.grade} | ${a.kind} | ${a.title} | ${a.when}`);
   const tail = skipped ? '\n↻ 건너뛴 항목이 있어 확인 필요 목록에 올렸습니다. 코드를 고치면 자동으로 다시 처리합니다.' : '';
   console.log(`[${channelId}] ts=${ts} 캘린더 반영:\n${lines.join('\n')}`);
   notifyOwner_(ctx, `📅 GSC 캘린더 반영 (<${link}|원문>)\n` + lines.join('\n') + tail);

@@ -131,6 +131,7 @@ function runNov26AuditOnce_(ctx, run) {
       }
 
       try {
+        if (run.geminiCalls > 0) Utilities.sleep(1200);
         run.geminiCalls++;
         const result = syncMessage_(ctx, channelId, msg);
         const skipped = result.applied.some(a => a.skipped);
@@ -144,7 +145,7 @@ function runNov26AuditOnce_(ctx, run) {
         } else {
           const summary = result.applied.map(a => a.skipped
             ? `⚠️ 건너뜀(${a.title}: ${a.reason})`
-            : `${a.grade}학년 ${a.kind}: ${a.title} (${a.when})`).join(' / ');
+            : `${a.grade} ${a.kind}: ${a.title} (${a.when})`).join(' / ');
           lines.push(`  - 📅 [${whenKst}] 새로 반영 → ${summary} (<${link}|원문>)`);
         }
       } catch (e) {
@@ -164,12 +165,11 @@ function runNov26AuditOnce_(ctx, run) {
   }
 }
 
-/** 해당 슬랙 메시지로 생성·연결·휴강 처리된 일정이 이미 있는지 확인합니다. */
+/** 해당 슬랙 메시지로 생성·연결·휴강 처리된 일정이 이미 있는지 확인합니다 (1학년 공유 + 개인 캘린더). */
 function hasExistingSync_(slackKey) {
   const sk = srcKey_(slackKey);
-  for (const g of [1, 2, 3]) {
-    const calId = getCalendarIdByGrade_(g);
-    if (!calId) continue;
+  const cals = [getSharedCalendarId_(), getPersonalCalendarId_()].filter(Boolean);
+  for (const calId of cals) {
     if (listEvents_(calId, { privateExtendedProperty: 'slackKey=' + slackKey, singleEvents: false }).some(e => e.status !== 'cancelled')) return true;
     if (listEvents_(calId, { privateExtendedProperty: sk + '=1', singleEvents: false }).some(e => e.status !== 'cancelled')) return true;
     if (listEvents_(calId, { privateExtendedProperty: 'cancelledBy=' + slackKey }).some(e => e.status !== 'cancelled')) return true;
@@ -310,17 +310,16 @@ function migrateSourceFormat_(ctx) {
   const timeMax = new Date(Date.now() + 365 * 86400 * 1000).toISOString();
   let updated = 0;
   const samples = [];
-  for (const g of [1, 2, 3]) {
-    const calId = getCalendarIdByGrade_(g);
-    if (!calId) continue;
+  const calId = getSharedCalendarId_();
+  if (calId) {
     for (const ev of listEvents_(calId, { timeMin: timeMin, timeMax: timeMax })) {
       if (ev.status === 'cancelled' || ev.recurringEventId) continue;
       const next = rewriteSourceLines_(ctx.c, ev.description);
       if (next === null) continue;
       const patched = calApi_('patch', `/calendars/${enc_(calId)}/events/${enc_(ev.id)}`, { description: next });
-      guardRemember_(g, patched);
+      guardRemember_(1, patched);
       updated++;
-      if (samples.length < 5) samples.push(`• ${g}학년 | ${ev.summary}`);
+      if (samples.length < 5) samples.push(`• 1학년 | ${ev.summary}`);
     }
   }
   return `출처 표기 일괄 변경: ${updated}건` + (samples.length ? '\n' + samples.join('\n') + (updated > samples.length ? '\n• …' : '') : '');
