@@ -67,23 +67,27 @@ function pollSlack_() {
   autoReprocessIfCodeChanged_(ctx, run);
 
   for (const channelId of c.channelIds) {
-    processRetryQueue_(ctx, channelId, run);
+    try {
+      processRetryQueue_(ctx, channelId, run);
 
-    const stateKey = 'LAST_SLACK_TS_' + channelId;
-    let lastTs = c.props.getProperty(stateKey);
-    if (!lastTs) {
-      lastTs = String(Math.floor(Date.now() / 1000) - 7 * 86400);
-      console.log(`[${channelId}] 최초 실행: 최근 7일 메시지부터 읽습니다.`);
-    }
-
-    const messages = fetchMessagesSince_(c.slackToken, channelId, lastTs);
-    for (const msg of messages) {
-      if (outOfBudget_(run)) {
-        console.log('이번 실행의 처리 한도에 도달했습니다. 나머지는 다음 실행에서 이어서 처리합니다.');
-        return;
+      const stateKey = 'LAST_SLACK_TS_' + channelId;
+      let lastTs = c.props.getProperty(stateKey);
+      if (!lastTs) {
+        lastTs = String(Math.floor(Date.now() / 1000) - 7 * 86400);
+        console.log(`[${channelId}] 최초 실행: 최근 7일 메시지부터 읽습니다.`);
       }
-      if (handleMessage_(ctx, channelId, msg)) run.geminiCalls++;
-      c.props.setProperty(stateKey, msg.ts); // 처리한 메시지까지만 커밋
+
+      const messages = fetchMessagesSince_(c.slackToken, channelId, lastTs);
+      for (const msg of messages) {
+        if (outOfBudget_(run)) {
+          console.log('이번 실행의 처리 한도에 도달했습니다. 나머지는 다음 실행에서 이어서 처리합니다.');
+          return;
+        }
+        if (handleMessage_(ctx, channelId, msg)) run.geminiCalls++;
+        c.props.setProperty(stateKey, msg.ts); // 처리한 메시지까지만 커밋
+      }
+    } catch (e) {
+      console.warn(`[${channelId}] 채널 폴링 실패(다른 채널은 계속 진행): ${e.message}`);
     }
   }
 }

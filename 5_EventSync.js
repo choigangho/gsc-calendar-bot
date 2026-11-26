@@ -101,7 +101,7 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     `관리자 본인 식별 키워드(이름/학번): 【${ownerNames}】`,
     '',
     '[0. 출력 형식 규칙]',
-    '- 날짜가 명시되지 않아 추측해야 하는 일정은 events에서 빼세요.',
+    '- 날짜가 명시되지 않아 추측해야 하는 일정은 events에서 빼세요. 단, 날짜는 확실한데 구체적 시각 없이 "수업 시간"처럼만 적힌 시험·행사(예: 12/1 화 모의시험)는 빼지 말고 종일 일정(isAllDay=true)으로 등록하세요.',
     '- 종일 일정: isAllDay=true, startDate/endDate는 "YYYY-MM-DD" (endDate는 마지막 날 포함. 하루짜리면 startDate=endDate).',
     '- 시간 일정: isAllDay=false, startDateTime/endDateTime은 "YYYY-MM-DDTHH:mm:ss+09:00". endDateTime을 절대 비우지 마세요.',
     '- 하루를 넘기는 다일(2일 이상) 일정이나 시각이 "저녁"처럼 모호한 기간 일정은 시간 일정(isAllDay=false)으로 쓰지 말고 종일 일정(isAllDay=true)으로 작성한 뒤 세부 조건·시각은 description에 적으세요.',

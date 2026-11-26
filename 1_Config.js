@@ -15,9 +15,10 @@ const GEMINI_FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'ge
 const DEFAULT_OWNER_KEYWORDS = ['최강호', '2623123']; // Script Properties의 OWNER_NAME / OWNER_STUDENT_ID로 확장 가능
 const TRIGGER_HANDLER = 'pollSlack';
 
-// 학과 공지 채널. 이 밖의 채널에 올라온 글은 관리자 개인 메모로 취급합니다.
+// 학과 공지 채널 + 관리자 나와의 채팅(DM은 @캘린더/@개인 으로 시작하는 글만 처리)
 const PRIMARY_CHANNEL_ID = 'C0B068U7C7P';            // 26학번(1학년) 전용 공지
 const ANNOUNCEMENT_CHANNEL_IDS = ['C0B068U7C7P', 'C0A4YETPNDP'];
+const OWNER_DM_CHANNEL_ID = 'D0AJ30YMW1L';           // 나와의 채팅 (@캘린더/@개인 메모용)
 
 const DEFAULT_STYLE_GUIDE = [
   '- 💻 프로그래밍 (약칭: 프로그래밍, 담당: 신현호 교수님, 기본 강의실: 영진전문대학교 창조관 405호) -> colorId: "9" (파랑)',
@@ -50,10 +51,15 @@ function cfg_() {
     .map(s => s.trim())
     .filter(Boolean);
 
+  const channelIds = all.SLACK_CHANNEL_IDS.split(',').map(s => s.trim()).filter(Boolean);
+  if (OWNER_DM_CHANNEL_ID && channelIds.indexOf(OWNER_DM_CHANNEL_ID) === -1) {
+    channelIds.push(OWNER_DM_CHANNEL_ID);
+  }
+
   return {
     props: props,
     slackToken: all.SLACK_TOKEN,
-    channelIds: all.SLACK_CHANNEL_IDS.split(',').map(s => s.trim()).filter(Boolean),
+    channelIds: channelIds,
     geminiKey: all.GEMINI_API_KEY,
     geminiModel: all.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
     ownerSlackId: all.OWNER_SLACK_USER_ID,
