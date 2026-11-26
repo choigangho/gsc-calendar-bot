@@ -47,8 +47,12 @@ function syncMessage_(ctx, channelId, msg) {
       continue;
     }
 
-    // 안전장치: 청소/당번 일정은 절대 공유 캘린더에 올라가지 않게 강제 PERSONAL 처리
+    // 안전장치 1: DM에서 @개인 으로 시작한 메모는 무조건 개인 캘린더로 강제
     let scope = ev.scope === 'PERSONAL' ? 'PERSONAL' : 'SHARED';
+    if (/^@개인(?:\s+|$)/.test(rawText)) {
+      scope = 'PERSONAL';
+    }
+    // 안전장치 2: 청소/당번 일정은 절대 공유 캘린더에 올라가지 않게 강제 PERSONAL 처리
     if (CLEANING_RE.test(String(ev.title || '')) || CLEANING_RE.test(String(ev.description || ''))) {
       scope = 'PERSONAL';
       if (!mentionsOwner_(rawText, ctx.c.ownerKeywords) && !mentionsOwner_(ev.description, ctx.c.ownerKeywords)) {
@@ -124,7 +128,9 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     DEFAULT_STYLE_GUIDE,
     '',
     '[4. 일정 제목(title) 및 액션(action) 작성 규칙]',
-    '- 보강 일정: action="CREATE_OR_UPDATE", 제목은 "[보강] {과목이모지} {정식과목명}"',
+    '- 보강 일정: action="CREATE_OR_UPDATE", 제목은 "[보강] {과목이모지} {정식과목명}". 단, 일본어 특강·회화·문법처럼 반/레벨(N1/N2/N3, 초급/중급/고급, A/B반)이나 담당 교수님이 다른 보강은 반드시 제목에 반/레벨 또는 교수명을 붙여 구분하세요 (예: "[보강] 🇯🇵 일본어 특강 (N1·황수지)", "[보강] 🇯🇵 일본어 특강 (N2·코이케)").',
+    '- 같은 날 떨어진 시간대(예: 1~2교시와 5~6교시)에 보강·행사가 있으면 하나로 합치지 말고 반드시 개별 event로 분리하세요.',
+    '- 마감 시각처럼 단일 시각만 적힌 시간 일정(예: 11/30 18:00까지)은 endDateTime을 비우지 말고 종료 시각을 1시간 뒤로 채우거나 종일 일정으로 작성하세요.',
     '- 정규 수업 휴강 안내: action="CANCEL_CLASS", 제목은 "[휴강] {과목이모지} {정식과목명}", subjectKeyword에는 정식과목명만, startDateTime/endDateTime에는 휴강되는 수업 시간',
     '- 시험 일정: action="CREATE_OR_UPDATE", 제목은 "📝 [시험] {시험명}" (colorId: "11")',
     '- 마감/신청 기한: action="CREATE_OR_UPDATE", 제목은 "⏰ [마감] {내용}" (colorId: "11")',
@@ -193,9 +199,15 @@ function buildImageParts_(msg, slackToken) {
   const parts = [];
   if (!Array.isArray(msg.files)) return parts;
   for (const file of msg.files) {
-    if (!String(file.mimetype || '').startsWith('image/')) continue;
+    const mime = String(file.mimetype || '').toLowerCase();
+    const isSupported = mime.startsWith('image/') || mime === 'application/pdf';
+    if (!isSupported) continue;
     const url = file.url_private_download || file.url_private;
-    if (!url || (file.size && file.size > 4 * 1024 * 1024)) continue;
+    if (!url) continue;
+    if (file.size && file.size > 8 * 1024 * 1024) {
+      console.warn(`첨부 파일 크기 초과(8MB)로 생략 (${file.name}, ${file.size}B)`);
+      continue;
+    }
     try {
       const res = UrlFetchApp.fetch(url, {
         headers: { Authorization: 'Bearer ' + slackToken },
@@ -203,14 +215,14 @@ function buildImageParts_(msg, slackToken) {
         muteHttpExceptions: true
       });
       const headers = res.getHeaders() || {};
-      const type = String(headers['Content-Type'] || headers['content-type'] || file.mimetype || '').toLowerCase();
-      if (res.getResponseCode() === 200 && type.startsWith('image/')) {
+      const type = String(headers['Content-Type'] || headers['content-type'] || mime).toLowerCase();
+      if (res.getResponseCode() === 200 && (type.startsWith('image/') || type.indexOf('application/pdf') === 0)) {
         parts.push({ inlineData: { mimeType: type.split(';')[0], data: Utilities.base64Encode(res.getContent()) } });
       } else {
-        console.warn(`첨부 이미지 다운로드 실패 (${file.name}): ${res.getResponseCode()} ${type}`);
+        console.warn(`첨부 파일 다운로드 실패 (${file.name}): ${res.getResponseCode()} ${type}`);
       }
     } catch (e) {
-      console.warn(`첨부 이미지 다운로드 생략 (${file.name}): ${e.message}`);
+      console.warn(`첨부 파일 다운로드 생략 (${file.name}): ${e.message}`);
     }
   }
   return parts;
@@ -219,8 +231,8 @@ function buildImageParts_(msg, slackToken) {
 /** 1학년 캘린더의 정규 수업(자동 생성 일정 제외) 목록을 프롬프트용 텍스트로 만듭니다. */
 function buildTimetableContext_() {
   const now = Date.now();
-  const timeMin = new Date(now - 7 * 86400 * 1000).toISOString();
-  const timeMax = new Date(now + 14 * 86400 * 1000).toISOString();
+  const timeMin = new Date(now - 14 * 86400 * 1000).toISOString();
+  const timeMax = new Date(now + 21 * 86400 * 1000).toISOString();
   const calId = getSharedCalendarId_();
   const lines = [];
   if (calId) {
@@ -300,6 +312,11 @@ function fillTimesFromPeriods_(ev) {
   if (o) {
     ev.origStartDateTime = o.contiguous ? o.start : (ev.origStartDateTime || o.start);
     ev.origEndDateTime = o.contiguous ? o.end : (ev.origEndDateTime || o.end);
+  }
+  // 단일 시각만 나온 생성 일정(endDateTime 누락)은 시작 +1시간으로 보정해 누락 방지
+  if (ev.action === 'CREATE_OR_UPDATE' && DATETIME_RE.test(ev.startDateTime || '') && !ev.endDateTime) {
+    const endMs = new Date(withKstOffset_(ev.startDateTime)).getTime() + 3600 * 1000;
+    ev.endDateTime = Utilities.formatDate(new Date(endMs), TZ, "yyyy-MM-dd'T'HH:mm:ss'+09:00'");
   }
   if (ev.action === 'CREATE_OR_UPDATE' && DATETIME_RE.test(ev.startDateTime || '') && DATETIME_RE.test(ev.endDateTime || '')) {
     const s = new Date(withKstOffset_(ev.startDateTime)).getTime();

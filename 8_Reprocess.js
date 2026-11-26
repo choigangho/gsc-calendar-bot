@@ -183,7 +183,7 @@ function runNov26AuditOnce_(ctx, run) {
 
     const chLabel = channelLabel_(ctx.c, channelId);
     const msgs = fetchMessagesSince_(ctx.c.slackToken, channelId, AUDIT_SINCE_TS)
-      .filter(m => parseFloat(m.ts) <= parseFloat(lastTs) && isCandidate_(m));
+      .filter(m => parseFloat(m.ts) <= parseFloat(lastTs) && isCandidate_(m, channelId));
 
     if (!msgs.length) {
       lines.push(`• ${chLabel}: 11/16 16:01 이후 후보 공지 0건`);

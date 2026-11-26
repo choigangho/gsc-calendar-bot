@@ -13,7 +13,8 @@ const MAX_GEMINI_CALLS_PER_RUN = 15;
 const RUN_BUDGET_MS = 4.5 * 60 * 1000; // Apps Script 6분 제한 전에 여유 있게 멈춤
 const MAX_RETRY = 3;
 const MAX_HISTORY_PAGES = 10;
-const BOT_NOTICE_RE = /^(?:📅|🛡️|❌|ℹ️|⟳|🔍|▶)/;
+const BOT_NOTICE_RE = /^(?:📅|🛡️|❌|ℹ️|⟳|🔍|▶|🧹)/;
+const DM_COMMAND_RE = /^@(캘린더|개인)(?:\s+|$)/;
 
 /** 시간 트리거 진입점 */
 function pollSlack() {
@@ -130,20 +131,24 @@ function extractMessageText_(msg) {
   return chunks.join('\n\n').trim();
 }
 
-function isCandidate_(msg) {
+function isCandidate_(msg, channelId) {
   // 일반 글, 파일 첨부 글, 스레드 채널 공유 글, 학사/공지 봇 글만 처리 (입장/퇴장/삭제 이벤트 등은 제외)
   const okSubtypes = [undefined, 'file_share', 'thread_broadcast', 'bot_message'];
   if (!msg || okSubtypes.indexOf(msg.subtype) === -1) return false;
   const text = extractMessageText_(msg);
   // 봇 자신이 보낸 알림 메시지는 다시 읽지 않음 (자기 참조 루프 방지)
   if (BOT_NOTICE_RE.test(text)) return false;
+  // DM 채널(나와의 채팅 등)은 반드시 @캘린더 또는 @개인 으로 시작하는 메모만 처리
+  if (channelId && String(channelId).charAt(0) === 'D') {
+    return DM_COMMAND_RE.test(text);
+  }
   const hasFiles = Array.isArray(msg.files) && msg.files.length > 0;
   return text.length >= 4 || hasFiles;
 }
 
 /** 메시지 하나를 처리합니다. 예외를 던지지 않고, Gemini를 호출했으면 true를 반환합니다. */
 function handleMessage_(ctx, channelId, msg) {
-  if (!isCandidate_(msg)) return false;
+  if (!isCandidate_(msg, channelId)) return false;
   try {
     const result = syncMessage_(ctx, channelId, msg);
     notifyOwnerResult_(ctx, channelId, msg.ts, result);
@@ -167,7 +172,7 @@ function processRetryQueue_(ctx, channelId, run) {
     const item = queue[ts];
     try {
       const msg = fetchSingleMessage_(ctx.c.slackToken, channelId, ts);
-      if (msg && isCandidate_(msg)) {
+      if (msg && isCandidate_(msg, channelId)) {
         run.geminiCalls++;
         const result = syncMessage_(ctx, channelId, msg);
         notifyOwnerResult_(ctx, channelId, ts, result);
