@@ -24,7 +24,7 @@ const AUDIT_SINCE_TS = '1794812460.000000'; // 2026-11-16T16:01:00+09:00
 
 // 기존 공유 캘린더에 남아 있는 청소 일정을 정리하고 본인 당번만 개인 캘린더로 이관하는 1회 키
 const CLEANING_MIGRATE_KEY = 'CLEANING_MIGRATE_VERSION';
-const CLEANING_MIGRATE_VERSION = '2026-11-26-v1';
+const CLEANING_MIGRATE_VERSION = '2026-11-26-v2';
 
 // ───────────────────────────── 실행 버튼용 ─────────────────────────────
 
@@ -77,9 +77,9 @@ function migrateSourceFormat() {
 function autoReprocessIfCodeChanged_(ctx, run) {
   const props = ctx.c.props;
 
-  // 1) 기존 공유 캘린더 청소 일정 정리 → 본인 당번만 개인 캘린더로 이관 (1회)
+  // 1) 기존 공유 캘린더 청소 일정 정리 → 본인 당번만 개인 캘린더로 이관·복구 (1회)
   if (props.getProperty(CLEANING_MIGRATE_KEY) !== CLEANING_MIGRATE_VERSION) {
-    migrateCleaningEventsOnce_(ctx);
+    migrateCleaningEventsOnce_(ctx, run);
   }
 
   // 2) 11/16 16:01 이후 공지 수신 현황 점검 및 미반영 공지(11/26 겨울방학 공지 등) 1회 자동 반영
@@ -104,10 +104,11 @@ function autoReprocessIfCodeChanged_(ctx, run) {
 }
 
 /**
- * 기존 1학년 공유 캘린더에 남아 있는 청소/당번 일정을 모두 제거하고,
- * 관리자 본인(ownerKeywords)이 포함된 일정만 개인 캘린더('primary')로 복사합니다.
+ * 기존 1학년 공유 캘린더(방금 삭제된 이력 포함)에서 청소/당번 일정을 점검해
+ * 공유 캘린더에서는 제거하고, 관리자 본인(최강호/2623123)이 포함된 일정만 개인 캘린더('primary')로 복구·이관합니다.
+ * 캘린더 이력에서 본인 일정을 못 찾으면 최근 90일 슬랙 공지의 청소 글(이미지/PDF 포함)에서 직접 재추출합니다.
  */
-function migrateCleaningEventsOnce_(ctx) {
+function migrateCleaningEventsOnce_(ctx, run) {
   const sharedCalId = getSharedCalendarId_();
   const personalCalId = getPersonalCalendarId_();
   if (!sharedCalId) return;
@@ -115,28 +116,26 @@ function migrateCleaningEventsOnce_(ctx) {
   const now = Date.now();
   const timeMin = new Date(now - 30 * 86400 * 1000).toISOString();
   const timeMax = new Date(now + 180 * 86400 * 1000).toISOString();
-  const items = listEvents_(sharedCalId, { timeMin: timeMin, timeMax: timeMax });
+  const items = listEvents_(sharedCalId, { timeMin: timeMin, timeMax: timeMax, showDeleted: true });
 
   let removed = 0;
   let movedMine = 0;
   const logs = [];
 
   for (const ev of items) {
-    if (ev.status === 'cancelled') continue;
     const title = String(ev.summary || '').trim();
-    if (!CLEANING_RE.test(title)) continue;
+    if (!title || !CLEANING_RE.test(title)) continue;
 
     const full = title + '\n' + String(ev.description || '');
     const isMine = mentionsOwner_(full, ctx.c.ownerKeywords);
 
-    if (isMine) {
+    if (isMine && ev.start && ev.end) {
       const already = listEvents_(personalCalId, {
         privateExtendedProperty: 'migratedFrom=' + ev.id,
         singleEvents: false
       }).some(x => x.status !== 'cancelled');
 
       if (!already) {
-        // 동기 실명 제거: 출처/슬랙 링크 줄만 남기고 깔끔하게 개인 캘린더에 등록
         const sourceLines = String(ev.description || '')
           .split('\n')
           .filter(l => /^(?:추가 )?출처:|https?:\/\/\S+slack\.com/.test(l.trim()));
@@ -154,17 +153,47 @@ function migrateCleaningEventsOnce_(ctx) {
         };
         calApi_('post', `/calendars/${enc_(personalCalId)}/events`, body);
         movedMine++;
-        logs.push(`  - 🧹 개인 캘린더 이관: ${body.summary} (${fmtWhen_(body)})`);
+        logs.push(`  - 🧹 개인 캘린더 복구·이관: ${body.summary} (${fmtWhen_(body)})`);
       }
     }
 
-    calApi_('delete', `/calendars/${enc_(sharedCalId)}/events/${enc_(ev.id)}`, null, null, true);
-    guardForget_(1, ev.id);
-    removed++;
+    if (ev.status !== 'cancelled') {
+      calApi_('delete', `/calendars/${enc_(sharedCalId)}/events/${enc_(ev.id)}`, null, null, true);
+      guardForget_(1, ev.id);
+      removed++;
+    }
+  }
+
+  // 캘린더 이력에서 본인 청소 일정을 못 찾았으면 최근 90일 슬랙 공지에서 청소 글(이미지/PDF 포함) 직접 재추출
+  if (movedMine === 0) {
+    const oldest = String(Math.floor((now - 90 * 86400 * 1000) / 1000));
+    for (const channelId of ANNOUNCEMENT_CHANNEL_IDS) {
+      if (ctx.c.channelIds.indexOf(channelId) === -1) continue;
+      const msgs = fetchMessagesSince_(ctx.c.slackToken, channelId, oldest);
+      for (const msg of msgs) {
+        if (run && outOfBudget_(run)) break;
+        const txt = extractMessageText_(msg);
+        const fileNames = (msg.files || []).map(f => f.name || '').join(' ');
+        if (!CLEANING_RE.test(txt) && !CLEANING_RE.test(fileNames)) continue;
+        try {
+          if (run && run.geminiCalls > 0) Utilities.sleep(1200);
+          if (run) run.geminiCalls++;
+          const res = syncMessage_(ctx, channelId, msg);
+          for (const a of res.applied || []) {
+            if (!a.skipped) {
+              movedMine++;
+              logs.push(`  - 🧹 슬랙 원문에서 개인 복구: ${a.title} (${a.when})`);
+            }
+          }
+        } catch (e) {
+          console.warn(`청소 공지 재추출 실패(${channelId}:${msg.ts}): ${e.message}`);
+        }
+      }
+    }
   }
 
   ctx.c.props.setProperty(CLEANING_MIGRATE_KEY, CLEANING_MIGRATE_VERSION);
-  const report = `🧹 [청소 일정 정리 완료] 공유 캘린더에서 ${removed}건 삭제 / 본인 당번 ${movedMine}건 개인 캘린더로 이관` +
+  const report = `🧹 [청소 일정 복구·정리 완료] 공유 캘린더 삭제 ${removed}건 / 본인(${ctx.c.ownerKeywords.join('·')}) 개인 캘린더 반영 ${movedMine}건` +
     (logs.length ? '\n' + logs.join('\n') : '');
   console.log(report);
   notifyOwner_(ctx, report);

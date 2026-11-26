@@ -12,7 +12,7 @@ const TZ = 'Asia/Seoul';
 const DEFAULT_CALENDAR_ID_GRADE_1 = '242f38cd3bdd94195bf3f9b67572fe96bfe3c64e4d7527288200d5331117b2d7@group.calendar.google.com';
 const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 const GEMINI_FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-const DEFAULT_OWNER_KEYWORDS = ['최강호']; // Script Properties의 OWNER_NAME / OWNER_STUDENT_ID로 확장 가능
+const DEFAULT_OWNER_KEYWORDS = ['최강호', '2623123']; // Script Properties의 OWNER_NAME / OWNER_STUDENT_ID로 확장 가능
 const TRIGGER_HANDLER = 'pollSlack';
 
 // 학과 공지 채널. 이 밖의 채널에 올라온 글은 관리자 개인 메모로 취급합니다.

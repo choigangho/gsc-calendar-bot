@@ -71,8 +71,11 @@ function syncMessage_(ctx, channelId, msg) {
 }
 
 function mentionsOwner_(text, keywords) {
-  const s = String(text || '');
-  return (keywords || []).some(k => k && s.indexOf(k) !== -1);
+  const compact = String(text || '').replace(/\s+/g, '');
+  return (keywords || []).some(k => {
+    const ck = String(k || '').replace(/\s+/g, '');
+    return ck && compact.indexOf(ck) !== -1;
+  });
 }
 
 function actionOrder_(action) {
