@@ -5,12 +5,15 @@
  *  - 페이지네이션: 메시지가 많아도 빠뜨리지 않음
  *  - 메시지 단위 커밋: 처리한 메시지까지만 LAST_SLACK_TS를 앞으로 옮김
  *  - 재시도 큐: 실패한 메시지는 최대 3번 다시 시도, 그래도 안 되면 관리자에게 DM
+ *  - 확인 필요 목록: 건너뜀/최종 실패가 있던 메시지를 기억해 두고, 코드가 바뀌면 자동 재처리 (8_Reprocess.js)
+ *  - 일정 없음 가시화: 공지 채널 글이 '일정 없음'으로 판정되면 사유를 로그와 ℹ️ DM으로 남김
  */
 
 const MAX_GEMINI_CALLS_PER_RUN = 15;
 const RUN_BUDGET_MS = 4.5 * 60 * 1000; // Apps Script 6분 제한 전에 여유 있게 멈춤
 const MAX_RETRY = 3;
 const MAX_HISTORY_PAGES = 10;
+const BOT_NOTICE_RE = /^(?:📅|🛡️|❌|ℹ️|⟳|🔍|▶)/;
 
 /** 시간 트리거 진입점 */
 function pollSlack() {
@@ -58,6 +61,9 @@ function pollSlack_() {
     ownerGrade: getOwnerAcademicGrade_(c.props),
     getTimetable: function () { return timetable || (timetable = buildTimetableContext_()); }
   };
+
+  // 일정 처리 코드 변경 시 확인 필요 목록 자동 재처리 + 1회성 누락 공지 점검
+  autoReprocessIfCodeChanged_(ctx, run);
 
   for (const channelId of c.channelIds) {
     processRetryQueue_(ctx, channelId, run);
@@ -110,11 +116,27 @@ function fetchSingleMessage_(token, channelId, ts) {
   return (data.messages || []).find(m => m.ts === ts) || null;
 }
 
+/** 본문(msg.text)과 전달·공유된 첨부 글(msg.attachments)을 합쳐 반환합니다. */
+function extractMessageText_(msg) {
+  const chunks = [];
+  const main = String((msg && msg.text) || '').trim();
+  if (main) chunks.push(main);
+  if (msg && Array.isArray(msg.attachments)) {
+    for (const att of msg.attachments) {
+      const sub = [att.title, att.text || att.fallback].filter(Boolean).join('\n').trim();
+      if (sub && chunks.indexOf(sub) === -1) chunks.push(sub);
+    }
+  }
+  return chunks.join('\n\n').trim();
+}
+
 function isCandidate_(msg) {
-  // 일반 글, 파일 첨부 글, 스레드에서 채널로도 보낸 글만 처리 (입장/퇴장/수정/삭제 이벤트 등은 제외)
-  const okSubtypes = [undefined, 'file_share', 'thread_broadcast'];
-  if (okSubtypes.indexOf(msg.subtype) === -1) return false;
-  const text = (msg.text || '').trim();
+  // 일반 글, 파일 첨부 글, 스레드 채널 공유 글, 학사/공지 봇 글만 처리 (입장/퇴장/삭제 이벤트 등은 제외)
+  const okSubtypes = [undefined, 'file_share', 'thread_broadcast', 'bot_message'];
+  if (!msg || okSubtypes.indexOf(msg.subtype) === -1) return false;
+  const text = extractMessageText_(msg);
+  // 봇 자신이 보낸 알림 메시지는 다시 읽지 않음 (자기 참조 루프 방지)
+  if (BOT_NOTICE_RE.test(text)) return false;
   const hasFiles = Array.isArray(msg.files) && msg.files.length > 0;
   return text.length >= 4 || hasFiles;
 }
@@ -155,6 +177,7 @@ function processRetryQueue_(ctx, channelId, run) {
       item.attempts++;
       item.lastError = String(e.message).slice(0, 300);
       if (item.attempts >= MAX_RETRY) {
+        markNeedsReview_(ctx.c.props, channelId, ts, '최종 실패: ' + item.lastError);
         notifyOwner_(ctx, `❌ 슬랙 메시지를 ${MAX_RETRY}번 시도했지만 캘린더에 반영하지 못했습니다.\n` +
           `<${permalink_(ctx.c, channelId, ts)}|원문 보기>\n마지막 오류: ${item.lastError}`);
         delete queue[ts];
@@ -175,13 +198,32 @@ function permalink_(c, channelId, ts) {
   return `${c.workspaceUrl}/archives/${channelId}/p${String(ts).replace('.', '')}`;
 }
 
-/** 반영 결과를 관리자에게 DM으로 알립니다. 일정이 없는 메시지는 알리지 않습니다. */
+/** 반영 결과를 로그와 관리자 DM으로 알립니다. 공지 채널 글은 '일정 없음'이어도 사유를 남깁니다. */
 function notifyOwnerResult_(ctx, channelId, ts, result) {
-  if (!result || !result.applied.length) return;
+  const link = permalink_(ctx.c, channelId, ts);
+  const skipped = !!result && result.applied.some(a => a.skipped);
+  if (skipped) {
+    markNeedsReview_(ctx.c.props, channelId, ts, result.applied.filter(a => a.skipped).map(a => a.reason).join(' / '));
+  } else {
+    clearNeedsReview_(ctx.c.props, channelId, ts);
+  }
+
+  if (!result || !result.applied.length) {
+    const reason = (result && result.reason) || '(사유 없음)';
+    console.log(`[${channelId}] ts=${ts} 일정 없음 판단: ${reason} (${link})`);
+    if (ANNOUNCEMENT_CHANNEL_IDS.indexOf(channelId) !== -1) {
+      const ch = typeof channelLabel_ === 'function' ? channelLabel_(ctx.c, channelId) : channelId;
+      notifyOwner_(ctx, `ℹ️ GSC 공지 일정 없음 판단 (${ch} · <${link}|원문>)\n• 사유: ${reason}`);
+    }
+    return;
+  }
+
   const lines = result.applied.map(a => a.skipped
     ? `• ⚠️ 건너뜀: ${a.title || '(제목 없음)'} — ${a.reason}`
     : `• ${a.grade}학년 | ${a.kind} | ${a.title} | ${a.when}`);
-  notifyOwner_(ctx, `📅 GSC 캘린더 반영 (<${permalink_(ctx.c, channelId, ts)}|원문>)\n` + lines.join('\n'));
+  const tail = skipped ? '\n↻ 건너뛴 항목이 있어 확인 필요 목록에 올렸습니다. 코드를 고치면 자동으로 다시 처리합니다.' : '';
+  console.log(`[${channelId}] ts=${ts} 캘린더 반영:\n${lines.join('\n')}`);
+  notifyOwner_(ctx, `📅 GSC 캘린더 반영 (<${link}|원문>)\n` + lines.join('\n') + tail);
 }
 
 function notifyOwner_(ctx, text) {

@@ -92,9 +92,11 @@ function geminiGenerate_(c, payload) {
     throw new Error(`Gemini API 오류 (${res.getResponseCode()}): ${res.getContentText().slice(0, 300)}`);
   }
   const body = JSON.parse(res.getContentText());
-  const raw = body.candidates && body.candidates[0] && body.candidates[0].content &&
-    body.candidates[0].content.parts && body.candidates[0].content.parts[0] &&
-    body.candidates[0].content.parts[0].text;
+  const parts = (body.candidates && body.candidates[0] && body.candidates[0].content &&
+    body.candidates[0].content.parts) || [];
+  const textPart = parts.filter(p => !p.thought && typeof p.text === 'string').pop() || parts[0];
+  const raw = textPart && textPart.text;
   if (!raw) throw new Error('Gemini 응답이 비어 있습니다: ' + JSON.stringify(body).slice(0, 300));
-  return JSON.parse(raw);
+  const cleaned = String(raw).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  return JSON.parse(cleaned);
 }

@@ -11,7 +11,7 @@
 const ENTRY_YEAR = 2026; // 26학번
 const TZ = 'Asia/Seoul';
 const DEFAULT_CALENDAR_ID_GRADE_1 = '242f38cd3bdd94195bf3f9b67572fe96bfe3c64e4d7527288200d5331117b2d7@group.calendar.google.com';
-const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 const TRIGGER_HANDLER = 'pollSlack';
 
 // 학과 공지 채널. 이 밖의 채널에 올라온 글은 관리자 개인 메모로 취급합니다(v1과 동일).
@@ -88,7 +88,7 @@ function setupConfig() {
     const key = 'CALENDAR_ID_' + g;
     const meta = {
       summary: `GSC ${g}학년`, // 구독자 목록에서 학년이 구분되도록 이름을 다르게 둡니다
-      description: `영진전문대학교 글로벌시스템융합과(GSC) ${g}학년 시간표 및 공지 자동화 캘린더 (읽기 전용)`,
+      description: `영진전문대학교 글로벌시스템융합과(GSC) ${g}학년 시간표 및 공지 자동화 캘린더 (자동 복구 보호 중)`,
       timeZone: TZ
     };
     const existingId = props.getProperty(key);
