@@ -22,6 +22,10 @@ const AUDIT_BACKFILL_KEY = 'AUDIT_BACKFILL_VERSION';
 const AUDIT_BACKFILL_VERSION = '2026-11-26-v1';
 const AUDIT_SINCE_TS = '1794812460.000000'; // 2026-11-16T16:01:00+09:00
 
+// 기존 공유 캘린더에 남아 있는 청소 일정을 정리하고 본인 당번만 개인 캘린더로 이관하는 1회 키
+const CLEANING_MIGRATE_KEY = 'CLEANING_MIGRATE_VERSION';
+const CLEANING_MIGRATE_VERSION = '2026-11-26-v1';
+
 // ───────────────────────────── 실행 버튼용 ─────────────────────────────
 
 /** ▶ 확인 필요 목록 전체를 다시 처리합니다. */
@@ -73,7 +77,12 @@ function migrateSourceFormat() {
 function autoReprocessIfCodeChanged_(ctx, run) {
   const props = ctx.c.props;
 
-  // 1) 11/16 16:01 이후 공지 수신 현황 점검 및 미반영 공지(11/26 겨울방학 공지 등) 1회 자동 반영
+  // 1) 기존 공유 캘린더 청소 일정 정리 → 본인 당번만 개인 캘린더로 이관 (1회)
+  if (props.getProperty(CLEANING_MIGRATE_KEY) !== CLEANING_MIGRATE_VERSION) {
+    migrateCleaningEventsOnce_(ctx);
+  }
+
+  // 2) 11/16 16:01 이후 공지 수신 현황 점검 및 미반영 공지(11/26 겨울방학 공지 등) 1회 자동 반영
   if (props.getProperty(AUDIT_BACKFILL_KEY) !== AUDIT_BACKFILL_VERSION) {
     runNov26AuditOnce_(ctx, run);
   }
@@ -92,6 +101,73 @@ function autoReprocessIfCodeChanged_(ctx, run) {
     reprocessKeys_(ctx, keys, '⟳ 코드 변경 감지 → 자동 재처리', run);
   }
   props.setProperty(SYNC_HASH_KEY, hash);
+}
+
+/**
+ * 기존 1학년 공유 캘린더에 남아 있는 청소/당번 일정을 모두 제거하고,
+ * 관리자 본인(ownerKeywords)이 포함된 일정만 개인 캘린더('primary')로 복사합니다.
+ */
+function migrateCleaningEventsOnce_(ctx) {
+  const sharedCalId = getSharedCalendarId_();
+  const personalCalId = getPersonalCalendarId_();
+  if (!sharedCalId) return;
+
+  const now = Date.now();
+  const timeMin = new Date(now - 30 * 86400 * 1000).toISOString();
+  const timeMax = new Date(now + 180 * 86400 * 1000).toISOString();
+  const items = listEvents_(sharedCalId, { timeMin: timeMin, timeMax: timeMax });
+
+  let removed = 0;
+  let movedMine = 0;
+  const logs = [];
+
+  for (const ev of items) {
+    if (ev.status === 'cancelled') continue;
+    const title = String(ev.summary || '').trim();
+    if (!CLEANING_RE.test(title)) continue;
+
+    const full = title + '\n' + String(ev.description || '');
+    const isMine = mentionsOwner_(full, ctx.c.ownerKeywords);
+
+    if (isMine) {
+      const already = listEvents_(personalCalId, {
+        privateExtendedProperty: 'migratedFrom=' + ev.id,
+        singleEvents: false
+      }).some(x => x.status !== 'cancelled');
+
+      if (!already) {
+        // 동기 실명 제거: 출처/슬랙 링크 줄만 남기고 깔끔하게 개인 캘린더에 등록
+        const sourceLines = String(ev.description || '')
+          .split('\n')
+          .filter(l => /^(?:추가 )?출처:|https?:\/\/\S+slack\.com/.test(l.trim()));
+        const cleanDesc = ['개인 청소 당번 일정 (공유 캘린더에서 자동 분리)', '']
+          .concat(sourceLines)
+          .join('\n').trim();
+        const body = {
+          summary: title.startsWith('🧹') ? title : '🧹 ' + title,
+          description: cleanDesc,
+          location: ev.location || '',
+          start: ev.start,
+          end: ev.end,
+          colorId: '10',
+          extendedProperties: { private: { migratedFrom: ev.id, scope: 'PERSONAL' } }
+        };
+        calApi_('post', `/calendars/${enc_(personalCalId)}/events`, body);
+        movedMine++;
+        logs.push(`  - 🧹 개인 캘린더 이관: ${body.summary} (${fmtWhen_(body)})`);
+      }
+    }
+
+    calApi_('delete', `/calendars/${enc_(sharedCalId)}/events/${enc_(ev.id)}`, null, null, true);
+    guardForget_(1, ev.id);
+    removed++;
+  }
+
+  ctx.c.props.setProperty(CLEANING_MIGRATE_KEY, CLEANING_MIGRATE_VERSION);
+  const report = `🧹 [청소 일정 정리 완료] 공유 캘린더에서 ${removed}건 삭제 / 본인 당번 ${movedMine}건 개인 캘린더로 이관` +
+    (logs.length ? '\n' + logs.join('\n') : '');
+  console.log(report);
+  notifyOwner_(ctx, report);
 }
 
 /** 2026-11-16 16:01 KST 이후 공지 채널 메시지를 점검하고 아직 반영되지 않은 일정을 반영합니다. */
