@@ -1,0 +1,20 @@
+# Clasp auth & Google credentials (NEVER commit)
+.clasprc.json
+**/.clasprc.json
+creds.json
+credentials*.json
+client_secret*.json
+service-account*.json
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+*token*.json
+*secret*
+
+# Node / OS / Editor
+node_modules/
+.DS_Store
+Thumbs.db
