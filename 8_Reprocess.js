@@ -30,6 +30,10 @@ const CLEANING_MIGRATE_VERSION = '2026-11-26-v2';
 const FINALS_CLEANUP_KEY = 'FINALS_CLEANUP_VERSION';
 const FINALS_CLEANUP_VERSION = '2026-12-08-v1';
 
+// 캘린더 이름을 'GSC 1학년' → 'GSC'로 1회 자동 변경
+const CAL_RENAME_KEY = 'CAL_RENAME_VERSION';
+const CAL_RENAME_VERSION = '2026-12-08-gsc';
+
 // ───────────────────────────── 실행 버튼용 ─────────────────────────────
 
 /** ▶ 확인 필요 목록 전체를 다시 처리합니다. */
@@ -97,6 +101,19 @@ function autoReprocessIfCodeChanged_(ctx, run) {
       }, false);
       props.setProperty(FINALS_CLEANUP_KEY, FINALS_CLEANUP_VERSION);
       notifyOwner_(ctx, `🧹 [기말시험 주간 반영 완료] ${res.title} (${res.when})`);
+    }
+  }
+
+  // 1-c) 캘린더 이름을 'GSC'로 1회 자동 변경
+  if (props.getProperty(CAL_RENAME_KEY) !== CAL_RENAME_VERSION) {
+    const sharedCalId = getSharedCalendarId_();
+    if (sharedCalId) {
+      calApi_('patch', `/calendars/${enc_(sharedCalId)}`, {
+        summary: 'GSC',
+        description: '영진전문대학교 글로벌시스템융합과(GSC) 시간표 및 공지 자동화 캘린더 (자동 복구 보호 중)'
+      });
+      props.setProperty(CAL_RENAME_KEY, CAL_RENAME_VERSION);
+      console.log('✅ 캘린더 이름을 "GSC"로 변경했습니다.');
     }
   }
 

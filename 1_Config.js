@@ -108,8 +108,8 @@ function setupConfig() {
   props.setProperty('CALENDAR_ID_1', calId);
 
   const meta = {
-    summary: 'GSC 1학년',
-    description: '영진전문대학교 글로벌시스템융합과(GSC) 1학년 시간표 및 공지 자동화 캘린더 (자동 복구 보호 중)',
+    summary: 'GSC',
+    description: '영진전문대학교 글로벌시스템융합과(GSC) 시간표 및 공지 자동화 캘린더 (자동 복구 보호 중)',
     timeZone: TZ
   };
   const existing = calId ? calApi_('get', `/calendars/${enc_(calId)}`, null, null, true) : null;

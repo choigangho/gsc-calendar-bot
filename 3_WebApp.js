@@ -13,7 +13,7 @@ function doGet(e) {
   const t = HtmlService.createTemplateFromFile('Index');
   t.inviteCode = cleanCode_(e && e.parameter && e.parameter.k);
   return t.evaluate()
-    .setTitle('GSC 1학년 시간표 & 공지 자동 캘린더')
+    .setTitle('GSC 시간표 & 공지 자동 캘린더')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1.0');
 }
 
@@ -81,7 +81,7 @@ function registerStudentEmail_(email, forceReinvite, inviteCode) {
 
   const calendarId = getSharedCalendarId_();
   if (!calendarId) {
-    return { ok: false, message: '1학년 캘린더가 아직 준비되지 않았습니다. 관리자에게 알려 주세요.' };
+    return { ok: false, message: 'GSC 캘린더가 아직 준비되지 않았습니다. 관리자에게 알려 주세요.' };
   }
 
   if (!rateLimit_('reg:all', 60, 600)) {

@@ -34,14 +34,14 @@
 </head>
 <body data-k="<?= inviteCode ?>">
   <div class="card">
-    <span class="badge">영진전문대학교 글로벌시스템융합과 (GSC 1학년)</span>
-    <h1>📅 GSC 1학년 시간표 & 슬랙 공지<br>실시간 자동 캘린더</h1>
+    <span class="badge">영진전문대학교 글로벌시스템융합과 (GSC)</span>
+    <h1>📅 GSC 시간표 & 슬랙 공지<br>실시간 자동 캘린더</h1>
     <p class="sub">본인의 <b>구글 이메일(@gmail.com 또는 @g.yju.ac.kr)</b>을 입력하면 과목별 색상과 휴보강·시험·학사 일정이 내 구글 캘린더에 표시됩니다.</p>
 
     <label for="email">구글 이메일 주소</label>
     <input type="email" id="email" placeholder="example@gmail.com" autocomplete="email" />
 
-    <button class="submit" id="submitBtn" type="button">📅 GSC 1학년 캘린더 구독하기</button>
+    <button class="submit" id="submitBtn" type="button">📅 GSC 캘린더 구독하기</button>
 
     <div id="resultBox" class="status-box" role="status"></div>
 
@@ -119,7 +119,7 @@
       }
 
       btn.disabled = true;
-      btn.textContent = forceReinvite ? '초대 메일 재발송 중...' : (selectedGrade + '학년 GSC 구독 등록 중...');
+      btn.textContent = forceReinvite ? '초대 메일 재발송 중...' : 'GSC 구독 등록 중...';
 
       google.script.run
         .withSuccessHandler(function (res) {
@@ -136,7 +136,7 @@
             re.addEventListener('click', function () { subscribe(true); });
             show('already', compact([
               el('span', 'status-tag already', '이미 등록된 계정'),
-              el('div', null, res.email + ' 계정은 이미 ' + res.grade + '학년 GSC 캘린더에 등록되어 있습니다.'),
+              el('div', null, res.email + ' 계정은 이미 GSC 캘린더에 등록되어 있습니다.'),
               removedNote(res),
               guide([
                 '내 캘린더 목록에 안 보이면 아래 초록 버튼을 누르고, 오른쪽 위 프로필이 ' + res.email + ' 계정인지 확인한 뒤 [추가]를 누르세요.',
@@ -148,7 +148,7 @@
           } else {
             show('added', compact([
               el('span', 'status-tag added', '등록 완료'),
-              el('div', null, res.email + ' 계정이 ' + res.grade + '학년 GSC 캘린더에 등록되었습니다.'),
+              el('div', null, res.email + ' 계정이 GSC 캘린더에 등록되었습니다.'),
               removedNote(res),
               guide([
                 '방법 1 (가장 확실함): ' + res.email + ' 메일함에 온 초대 메일에서 [이 캘린더 추가]를 누르세요.',

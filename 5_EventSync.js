@@ -407,7 +407,7 @@ function fmtWhen_(body) {
 // ───────────────────────────── 캘린더 반영 ─────────────────────────────
 
 function applyEvent_(calId, grade, ev, slackKey, link, source, isPersonal) {
-  const targetLabel = isPersonal ? '개인' : '1학년';
+  const targetLabel = isPersonal ? '개인' : 'GSC';
   const description = [String(ev.description || '').trim(), '', `대상: ${targetLabel}`, source]
     .join('\n').trim();
 
@@ -596,7 +596,7 @@ function findForChange_(calId, title, spec, allowRecurring) {
 }
 
 function adoptTwin_(calId, grade, twin, body, slackKey, link, source, isPersonal) {
-  const targetLabel = isPersonal ? '개인' : '1학년';
+  const targetLabel = isPersonal ? '개인' : 'GSC';
   const sk = srcKey_(slackKey);
   const priv = privOf_(twin);
   if (priv[sk] === '1') return { grade: targetLabel, kind: '이미 반영됨', title: twin.summary, when: fmtWhen_(body) };
@@ -619,7 +619,7 @@ function adoptTwin_(calId, grade, twin, body, slackKey, link, source, isPersonal
 }
 
 function applyMove_(calId, grade, ev, slackKey, link, source, isPersonal) {
-  const targetLabel = isPersonal ? '개인' : '1학년';
+  const targetLabel = isPersonal ? '개인' : 'GSC';
   const sk = srcKey_(slackKey);
   const newTimes = timesBody_(ev);
   const allowRecurring = !isPersonal && !tagOf_(ev.title);
@@ -655,7 +655,7 @@ function applyMove_(calId, grade, ev, slackKey, link, source, isPersonal) {
 
 /** 기간 내 반복 정규수업 회차만 일괄 제거합니다(시험·마감·보강·방학·봇 등록 일정은 보존). */
 function applyCancelRange_(calId, grade, ev, isPersonal) {
-  const targetLabel = isPersonal ? '개인' : '1학년';
+  const targetLabel = isPersonal ? '개인' : 'GSC';
   const startDate = ev.startDate;
   const endDate = ev.endDate || startDate;
   const timeMin = startDate + 'T00:00:00+09:00';
@@ -686,7 +686,7 @@ function applyCancelRange_(calId, grade, ev, isPersonal) {
 }
 
 function applyDelete_(calId, grade, ev, isPersonal) {
-  const targetLabel = isPersonal ? '개인' : '1학년';
+  const targetLabel = isPersonal ? '개인' : 'GSC';
   const cands = findForChange_(calId, ev.title, deleteSpecOf_(ev), false);
   if (cands.length !== 1) {
     return {
