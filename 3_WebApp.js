@@ -10,11 +10,60 @@ const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 const MEMBER_ROLE = 'writer';
 
 function doGet(e) {
+  if (e && e.parameter && e.parameter.action === 'diagnostics') {
+    return handleDiagnosticsRequest_(e.parameter.token);
+  }
   const t = HtmlService.createTemplateFromFile('Index');
   t.inviteCode = cleanCode_(e && e.parameter && e.parameter.k);
   return t.evaluate()
     .setTitle('GSC 시간표 & 공지 자동 캘린더')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1.0');
+}
+
+/**
+ * 주간 자기개선 에이전트(Gemini 4 Neon)가 교정 이력·실패 공지를 읽어가는 관리자 전용 JSON 엔드포인트.
+ * Script Properties에 ADMIN_API_KEY가 설정되어 있고 token이 일치할 때만 응답합니다.
+ */
+function handleDiagnosticsRequest_(token) {
+  const props = PropertiesService.getScriptProperties();
+  const expected = String(props.getProperty('ADMIN_API_KEY') || '').trim();
+  const got = String(token || '').trim();
+  if (!expected || !got || got !== expected) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'unauthorized' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  const all = props.getProperties();
+  const retryQueues = {};
+  for (const k of Object.keys(all)) {
+    if (k.indexOf('RETRY_') === 0) {
+      try {
+        const parsed = JSON.parse(all[k] || '{}');
+        if (Object.keys(parsed).length) retryQueues[k.slice(6)] = parsed;
+      } catch (err) {
+        // 무시
+      }
+    }
+  }
+  const payload = {
+    ok: true,
+    generatedAt: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'HH:mm:ss'+09:00'"),
+    masterCalendarReady: Boolean(all.MASTER_CALENDAR_ID),
+    geminiModel: all.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+    learnedCorrections: typeof loadLearnedCorrections_ === 'function' ? loadLearnedCorrections_() : [],
+    needsReview: typeof loadReview_ === 'function' ? loadReview_(props) : {},
+    retryQueues: retryQueues
+  };
+  return ContentService.createTextOutput(JSON.stringify(payload, null, 2))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/** [관리자용] 진단 JSON 엔드포인트용 시크릿 토큰을 발급합니다. */
+function makeAdminApiKey() {
+  requireOwner_();
+  const key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+  PropertiesService.getScriptProperties().setProperty('ADMIN_API_KEY', key);
+  console.log(`✅ ADMIN_API_KEY 발급 완료: ${key}`);
+  console.log(`조회 URL: (웹앱 배포 URL)?action=diagnostics&token=${key}`);
 }
 
 /** google.script.run에서 호출되는 공개 함수. 내부 오류는 방문자에게 노출하지 않습니다. */
