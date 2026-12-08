@@ -100,11 +100,17 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
   const msgKst = Utilities.formatDate(new Date(parseFloat(msg.ts) * 1000), TZ, "yyyy-MM-dd'T'HH:mm:ss'+09:00' (EEEE)");
   const ownerNames = (c.ownerKeywords || DEFAULT_OWNER_KEYWORDS).join(', ');
 
+  const calendarSnapshot = ctx.getCalendarSnapshot ? ctx.getCalendarSnapshot() : buildCalendarSnapshotContext_();
+
   const systemPrompt = [
-    '당신은 영진전문대학교 글로벌시스템융합과(GSC) 1학년(26학번) 슬랙 공지사항 및 일정 메모를 분석하여 "GSC 1학년" 공유 구글 캘린더 또는 관리자 개인 캘린더에 등록하는 AI 비서입니다.',
+    '당신은 영진전문대학교 글로벌시스템융합과(GSC) 24시간 자율 캘린더 관리 AI 에이전트입니다. 슬랙 공지사항, 카톡에서 복붙한 공지, 관리자의 자연어 지시/메모를 현재 실제 구글 캘린더 상태와 대조하여 "GSC" 공유 캘린더 또는 관리자 개인 캘린더를 정확하게 관리합니다.',
     `이 메시지가 작성된 한국 시각(KST, Asia/Seoul) 기준 일시는 ${msgKst} 입니다. "내일", "다음 주 화요일", "12/28" 같은 표현은 이 시각을 기준으로 연도·날짜를 정확히 계산하세요 (예: 11~12월 공지의 "1/3"은 다음 해 1월 3일).`,
-    `현재 분석 중인 채널 ID는 ${channelId} 이며, 관리자가 직접 적은 개인 메모 여부는 【${isMyDirectMemo}】입니다.`,
+    `현재 분석 중인 채널 ID는 ${channelId} 이며, 관리자 나와의 채팅(직접 지시/복붙 메모) 여부는 【${isMyDirectMemo}】입니다.`,
     `관리자 본인 식별 키워드(이름/학번): 【${ownerNames}】`,
+    '',
+    '[현재 GSC 캘린더 실제 등록 일정 (최근 7일 ~ 향후 45일)]',
+    '- 변경(MOVE)·취소(DELETE)·중복 확인 시 아래 실제 캘린더의 날짜·시간·제목을 직접 참조해 정확히 매칭하세요.',
+    calendarSnapshot,
     '',
     '[0. 출력 형식 규칙]',
     '- 날짜가 명시되지 않아 추측해야 하는 일정은 events에서 빼세요. 단, 날짜는 확실한데 구체적 시각 없이 "수업 시간"처럼만 적힌 시험·행사(예: 12/1 화 모의시험)는 빼지 말고 종일 일정(isAllDay=true)으로 등록하세요.',
@@ -149,7 +155,8 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     '- 방학 공지 등에 함께 적힌 부수적·조건부 안내(주말 포함 총 휴식일수, "신청 없으면 강의실 닫힘" 등)는 별도 일정으로 중복 생성하지 말고 방학 일정 description에 정리하세요. 단, 별도 신청 마감일이 있으면 "⏰ [마감] …"으로 분리 추출하세요.',
     '- 이미 공지된 보강·시험·행사 일정의 변경: action="MOVE", 원래 일정은 origDate + origPeriods 또는 origStartDateTime/origEndDateTime.',
     '- 이미 공지된 보강·시험·행사 일정의 취소: action="DELETE" (정규 수업 휴강은 CANCEL_CLASS).',
-    '- **기간 일괄 정규수업 정리 (관리자 @캘린더 직접 지시 전용)**: 관리자 개인 메모(isMyDirectMemo=true)에서 "12/8~12/11 시험 빼고 정규수업 전부 삭제/휴강"처럼 특정 기간의 정규 수업을 한꺼번에 비우라고 지시한 경우에만 action="CANCEL_RANGE", isAllDay=true, startDate~endDate로 추출하세요. 일반 공지 채널에서는 절대 CANCEL_RANGE를 쓰지 마세요.',
+    '- **나와의 채팅(isMyDirectMemo=true) 처리 규칙**: @ 접두어 없이도 관리자가 자유롭게 카톡 공지를 복붙하거나 자연어로 지시할 수 있습니다. 일정과 무관한 단순 메모/잡담이면 hasAnySchedule=false로 조용히 무시하고, "개인 일정/내 캘린더/병원/약속" 등 개인 용무는 scope="PERSONAL", 학과 공지·시험·보강·기간 정리 지시는 scope="SHARED"로 판단하세요.',
+    '- **기간 일괄 정규수업 정리 (관리자 직접 지시 전용)**: isMyDirectMemo=true에서 "12/8~12/11 시험 빼고 정규수업 전부 삭제/휴강"처럼 특정 기간의 정규 수업을 한꺼번에 비우라고 지시한 경우에만 action="CANCEL_RANGE", isAllDay=true, startDate~endDate로 추출하세요. 일반 공지 채널에서는 절대 CANCEL_RANGE를 쓰지 마세요.',
     '- 보강, 시험, 마감, 청소 당번 등 중요 일정은 isImportantReminder: true 로 설정하세요.'
   ].join('\n');
 
@@ -240,7 +247,30 @@ function buildImageParts_(msg, slackToken) {
   return parts;
 }
 
-/** 1학년 캘린더의 정규 수업(자동 생성 일정 제외) 목록을 프롬프트용 텍스트로 만듭니다. */
+/** 현재 GSC 캘린더의 실제 일정(최근 7일 ~ 향후 45일)을 미니 에이전트용 컨텍스트로 만듭니다. */
+function buildCalendarSnapshotContext_() {
+  const now = Date.now();
+  const timeMin = new Date(now - 7 * 86400 * 1000).toISOString();
+  const timeMax = new Date(now + 45 * 86400 * 1000).toISOString();
+  const calId = getSharedCalendarId_();
+  if (!calId) return '(캘린더 없음)';
+  const items = listEvents_(calId, { timeMin: timeMin, timeMax: timeMax })
+    .filter(ev => ev.status !== 'cancelled' && (ev.summary || '').trim())
+    .sort((a, b) => {
+      const ta = a.start.dateTime || (a.start.date + 'T00:00:00+09:00');
+      const tb = b.start.dateTime || (b.start.date + 'T00:00:00+09:00');
+      return new Date(ta).getTime() - new Date(tb).getTime();
+    })
+    .slice(0, 120);
+  if (!items.length) return '(등록된 일정 없음)';
+  return items.map(ev => {
+    const kind = ev.recurringEventId ? '[정규]' : '[단일]';
+    const loc = ev.location ? ` | 장소: ${ev.location}` : '';
+    return `- ${fmtWhen_(ev)} | ${ev.summary}${loc} | ${kind}`;
+  }).join('\n');
+}
+
+/** GSC 캘린더의 정규 수업(자동 생성 일정 제외) 목록을 프롬프트용 텍스트로 만듭니다. */
 function buildTimetableContext_() {
   const now = Date.now();
   const timeMin = new Date(now - 14 * 86400 * 1000).toISOString();
