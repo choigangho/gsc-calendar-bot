@@ -15,6 +15,9 @@ const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 const GEMINI_FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 const DEFAULT_OWNER_KEYWORDS = ['최강호', '2623123']; // Script Properties의 OWNER_NAME / OWNER_STUDENT_ID로 확장 가능
 const TRIGGER_HANDLER = 'pollSlack';
+const GUARD_TRIGGER_HANDLER = 'runGuardTrigger';
+const TRIGGER_MIGRATE_KEY = 'TRIGGER_MIGRATE_VERSION';
+const TRIGGER_MIGRATE_VERSION = '2026-12-08-1m-5m';
 
 // 학과 공지 채널 + 관리자 나와의 채팅(DM은 @캘린더/@개인 으로 시작하는 글만 처리)
 const PRIMARY_CHANNEL_ID = 'C0B068U7C7P';            // 26학번(1학년) 전용 공지
@@ -150,10 +153,14 @@ function disablePublicReaderRule_(calendarId) {
 }
 
 function ensureTrigger_() {
-  const exists = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === TRIGGER_HANDLER);
-  if (!exists) {
-    ScriptApp.newTrigger(TRIGGER_HANDLER).timeBased().everyMinutes(5).create();
+  const triggers = ScriptApp.getProjectTriggers();
+  for (const t of triggers) {
+    ScriptApp.deleteTrigger(t);
   }
+  ScriptApp.newTrigger(TRIGGER_HANDLER).timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger(GUARD_TRIGGER_HANDLER).timeBased().everyMinutes(5).create();
+  PropertiesService.getScriptProperties().setProperty(TRIGGER_MIGRATE_KEY, TRIGGER_MIGRATE_VERSION);
+  console.log('✅ 트리거 설정 완료: pollSlack(1분마다) + runGuardTrigger(5분마다)');
 }
 
 function getOwnerAcademicGrade_(props) {

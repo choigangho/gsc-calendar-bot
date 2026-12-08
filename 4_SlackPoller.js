@@ -16,7 +16,7 @@ const MAX_HISTORY_PAGES = 10;
 const BOT_NOTICE_RE = /^(?:📅|🛡️|❌|ℹ️|⟳|🔍|▶|🧹|🤖)/;
 const BOT_SENT_TS_KEY = 'BOT_SENT_TS';
 
-/** 시간 트리거 진입점 */
+/** 시간 트리거 진입점 (1분마다: 슬랙 폴링 + 새 공지 즉시 미러링) */
 function pollSlack() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) {
@@ -35,22 +35,58 @@ function pollSlack() {
   }
 }
 
+/** 시간 트리거 진입점 (5분마다: 마스터 GUI 수정 감지·학습 + 마스터→공유 단방향 미러링) */
+function runGuardTrigger() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    console.log('다른 작업이 진행 중이라 이번 가드 실행은 건너뜁니다.');
+    return;
+  }
+  try {
+    let c = null;
+    try { c = cfg_(); } catch (e) { console.warn(e.message); }
+    const report = runGuard_(Session.getEffectiveUser().getEmail().toLowerCase());
+    if (report.length) {
+      console.log(report.join('\n'));
+      if (c) notifyOwner_({ c: c }, '🛡️ GSC 캘린더 동기화·학습\n' + report.slice(0, 20).map(r => '• ' + r).join('\n'));
+    }
+  } catch (e) {
+    console.warn('가드·미러링 실행 실패: ' + e.message);
+  } finally {
+    try { guardFlush_(); } catch (e) { /* 무시 */ }
+    lock.releaseLock();
+  }
+}
+
 function pollSlack_() {
-  // 1) 가드 먼저: Slack 설정이 비어 있어도 캘린더는 지킨다
+  const props = PropertiesService.getScriptProperties();
+  // 트리거를 1분(슬랙) + 5분(가드·미러링)으로 1회 자동 재정비
+  if (props.getProperty(TRIGGER_MIGRATE_KEY) !== TRIGGER_MIGRATE_VERSION) {
+    try {
+      ensureTrigger_();
+    } catch (e) {
+      console.warn('트리거 자동 재정비 실패: ' + e.message);
+    }
+  }
+
   let c = null;
   try {
     c = cfg_();
   } catch (e) {
     console.warn(e.message);
   }
-  try {
-    const report = runGuard_(Session.getEffectiveUser().getEmail().toLowerCase());
-    if (report.length) {
-      console.log(report.join('\n'));
-      if (c) notifyOwner_({ c: c }, '🛡️ GSC 캘린더 가드\n' + report.slice(0, 20).map(r => '• ' + r).join('\n'));
+
+  // 마스터 캘린더가 아직 미생성 상태면 최초 1회만 즉시 부트스트랩
+  if (!getMasterCalendarId_()) {
+    try {
+      const report = runGuard_(Session.getEffectiveUser().getEmail().toLowerCase());
+      if (report.length) {
+        console.log(report.join('\n'));
+        if (c) notifyOwner_({ c: c }, '🛡️ GSC 캘린더 초기화\n' + report.slice(0, 20).map(r => '• ' + r).join('\n'));
+      }
+    } catch (e) {
+      console.warn('마스터 캘린더 초기화 실패: ' + e.message);
     }
-  } catch (e) {
-    console.warn('가드 실행 실패: ' + e.message);
   }
   if (!c) return;
 

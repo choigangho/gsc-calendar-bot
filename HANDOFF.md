@@ -11,7 +11,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 실행 | Apps Script 시간 트리거 `pollSlack`, 5분마다 `@HEAD` 실행 |
+| 실행 | Apps Script 시간 트리거 `pollSlack`(1분마다 슬랙 폴링) + `runGuardTrigger`(5분마다 GUI 학습·미러링) |
 | 구독 웹앱 | `3_WebApp.js` + `Index.html` (단일 `GSC` 캘린더 구독, `INVITE_CODE` 선택) |
 | LLM | Gemini 5단 폴백 체인 (`gemini-3.6-flash` → `3.5-flash-lite` → `3.8-flash` → `2.5-flash` → `2.5-flash-lite`) |
 | 공유 캘린더 (`GSC`) | `242f38cd3bdd94195bf3f9b67572fe96bfe3c64e4d7527288200d5331117b2d7@group.calendar.google.com` (구독자 배포용 · `writer` 색상 유지 · 마스터에서 단방향 미러링) |
