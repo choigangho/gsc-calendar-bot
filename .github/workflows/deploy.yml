@@ -1,0 +1,50 @@
+name: Deploy to Google Apps Script
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '*.js'
+      - '*.html'
+      - 'appsscript.json'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check combined Apps Script global scope syntax
+        run: |
+          node -e "
+            const fs = require('fs');
+            const files = fs.readdirSync('.').filter(f => f.endsWith('.js')).sort();
+            const combined = files.map(f => '// === ' + f + ' ===\n' + fs.readFileSync(f, 'utf8')).join('\n');
+            fs.writeFileSync('/tmp/combined_check.js', combined, 'utf8');
+          "
+          node --check /tmp/combined_check.js
+
+      - name: Write clasp auth from GitHub Secret
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ]; then
+            echo "::error::GitHub Secret CLASPRC_JSON is not set."
+            exit 1
+          fi
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+
+      - name: Push to Google Apps Script via clasp
+        run: npx --yes @google/clasp@3.4.1 push --force
+
+      - name: Cleanup clasp auth
+        if: always()
+        run: rm -f ~/.clasprc.json
