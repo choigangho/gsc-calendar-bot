@@ -47,6 +47,12 @@ function syncMessage_(ctx, channelId, msg) {
       continue;
     }
 
+    // 안전장치 0: 기간 일괄 정리(CANCEL_RANGE)는 관리자 @캘린더 직접 지시에서만 허용 (일반 공지 오삭제 방지)
+    if (ev.action === 'CANCEL_RANGE' && ANNOUNCEMENT_CHANNEL_IDS.indexOf(channelId) !== -1) {
+      applied.push({ skipped: true, title: ev.title, reason: '기간 일괄 정리는 관리자 @캘린더 직접 지시로만 허용 — 확인 필요' });
+      continue;
+    }
+
     // 안전장치 1: DM에서 @개인 으로 시작한 메모는 무조건 개인 캘린더로 강제
     let scope = ev.scope === 'PERSONAL' ? 'PERSONAL' : 'SHARED';
     if (/^@개인(?:\s+|$)/.test(rawText)) {
@@ -79,7 +85,7 @@ function mentionsOwner_(text, keywords) {
 }
 
 function actionOrder_(action) {
-  const order = { DELETE: 0, CANCEL_CLASS: 1, MOVE: 2, CREATE_OR_UPDATE: 3 };
+  const order = { DELETE: 0, CANCEL_RANGE: 1, CANCEL_CLASS: 2, MOVE: 3, CREATE_OR_UPDATE: 4 };
   return action in order ? order[action] : 9;
 }
 
@@ -110,6 +116,8 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     '',
     '[1. 대상 학년 및 공유(SHARED) / 개인(PERSONAL) 분류 규칙 — 매우 중요]',
     '- 이 봇은 **1학년(26학번) 전용**입니다. 2학년·3학년만 해당하는 공지는 hasAnySchedule=false, events=[]로 두고 summaryReason에 "2·3학년 전용 공지"라고 적으세요.',
+    '- **첨부 이미지(시간표 표 등)와 본문 텍스트가 충돌할 때**: 본문에 "장소 변경", "시간 변경" 같은 정정이 적혀 있으면 항상 본문 텍스트를 최신 정보로 우선 적용하세요.',
+    '- **전 학년·유학생 통합 시험표 이미지**: 아래 [현재 1학년 캘린더 정규 시간표]에 있는 1학년 과목(또는 1학년으로 명시된 행)만 선별해 추출하고, 타학년·유학생 전용 과목은 제외하세요.',
     '- 1학년 전체 또는 전 학년 공통 공지는 scope="SHARED"로 지정하세요.',
     '- **청소 당번 공지 및 개인별 명단 공지(청소 구역 배정, 개별 상담, 미참여자 명단 등)**:',
     '  1) 절대 scope="SHARED"로 넣지 마세요 (공유 캘린더에 동기 실명 노출 금지).',
@@ -141,6 +149,7 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     '- 방학 공지 등에 함께 적힌 부수적·조건부 안내(주말 포함 총 휴식일수, "신청 없으면 강의실 닫힘" 등)는 별도 일정으로 중복 생성하지 말고 방학 일정 description에 정리하세요. 단, 별도 신청 마감일이 있으면 "⏰ [마감] …"으로 분리 추출하세요.',
     '- 이미 공지된 보강·시험·행사 일정의 변경: action="MOVE", 원래 일정은 origDate + origPeriods 또는 origStartDateTime/origEndDateTime.',
     '- 이미 공지된 보강·시험·행사 일정의 취소: action="DELETE" (정규 수업 휴강은 CANCEL_CLASS).',
+    '- **기간 일괄 정규수업 정리 (관리자 @캘린더 직접 지시 전용)**: 관리자 개인 메모(isMyDirectMemo=true)에서 "12/8~12/11 시험 빼고 정규수업 전부 삭제/휴강"처럼 특정 기간의 정규 수업을 한꺼번에 비우라고 지시한 경우에만 action="CANCEL_RANGE", isAllDay=true, startDate~endDate로 추출하세요. 일반 공지 채널에서는 절대 CANCEL_RANGE를 쓰지 마세요.',
     '- 보강, 시험, 마감, 청소 당번 등 중요 일정은 isImportantReminder: true 로 설정하세요.'
   ].join('\n');
 
@@ -164,7 +173,7 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
               type: 'OBJECT',
               properties: {
                 scope: { type: 'STRING', enum: ['SHARED', 'PERSONAL'] },
-                action: { type: 'STRING', enum: ['CREATE_OR_UPDATE', 'CANCEL_CLASS', 'MOVE', 'DELETE'] },
+                action: { type: 'STRING', enum: ['CREATE_OR_UPDATE', 'CANCEL_CLASS', 'MOVE', 'DELETE', 'CANCEL_RANGE'] },
                 title: { type: 'STRING' },
                 subjectKeyword: { type: 'STRING' },
                 colorId: { type: 'STRING' },
@@ -334,6 +343,15 @@ function fillTimesFromPeriods_(ev) {
 
 function validateEvent_(ev) {
   if (!ev || !String(ev.title || '').trim()) return '제목 없음';
+  if (ev.action === 'CANCEL_RANGE') {
+    if (!DATE_RE.test(ev.startDate || '')) return `기간 정리 시작일 형식 오류 (${ev.startDate})`;
+    const endD = ev.endDate || ev.startDate;
+    if (!DATE_RE.test(endD)) return `기간 정리 종료일 형식 오류 (${endD})`;
+    if (endD < ev.startDate) return '종료일이 시작일보다 빠름';
+    const days = (new Date(endD + 'T00:00:00Z') - new Date(ev.startDate + 'T00:00:00Z')) / 86400000;
+    if (days > 14) return '기간 일괄 정리는 최대 14일까지만 허용 — 확인 필요';
+    return null;
+  }
   if (ev.action === 'DELETE') {
     const day = String(ev.startDateTime || ev.startDate || '').slice(0, 10);
     return DATE_RE.test(day) ? null : '취소할 일정의 날짜를 알 수 없음 — 확인 필요';
@@ -393,6 +411,7 @@ function applyEvent_(calId, grade, ev, slackKey, link, source, isPersonal) {
   const description = [String(ev.description || '').trim(), '', `대상: ${targetLabel}`, source]
     .join('\n').trim();
 
+  if (ev.action === 'CANCEL_RANGE') return applyCancelRange_(calId, grade, ev, isPersonal);
   if (ev.action === 'MOVE') return applyMove_(calId, grade, ev, slackKey, link, source, isPersonal);
   if (ev.action === 'DELETE') return applyDelete_(calId, grade, ev, isPersonal);
 
@@ -632,6 +651,38 @@ function applyMove_(calId, grade, ev, slackKey, link, source, isPersonal) {
   const moved = calApi_('patch', `/calendars/${enc_(calId)}/events/${enc_(t.id)}`, patch);
   if (grade) guardRemember_(grade, moved);
   return { grade: targetLabel, kind: '변경', title: t.summary, when: `${before} → ${after}` };
+}
+
+/** 기간 내 반복 정규수업 회차만 일괄 제거합니다(시험·마감·보강·방학·봇 등록 일정은 보존). */
+function applyCancelRange_(calId, grade, ev, isPersonal) {
+  const targetLabel = isPersonal ? '개인' : '1학년';
+  const startDate = ev.startDate;
+  const endDate = ev.endDate || startDate;
+  const timeMin = startDate + 'T00:00:00+09:00';
+  const timeMax = addDays_(endDate, 1) + 'T00:00:00+09:00';
+  const items = listEvents_(calId, { timeMin: timeMin, timeMax: timeMax });
+  const keepRe = /시험|마감|보강|방학|📚|📝|⏰/;
+  const removed = [];
+
+  for (const item of items) {
+    if (item.status === 'cancelled') continue;
+    if (!item.recurringEventId) continue; // 반복 정규수업 회차만 대상
+    if (hasAnySource_(item)) continue;    // 봇이 등록한 공지 일정은 보존
+    const title = String(item.summary || '');
+    if (keepRe.test(title)) continue;
+    calApi_('delete', `/calendars/${enc_(calId)}/events/${enc_(item.id)}`, null, null, true);
+    if (grade) guardForget_(grade, item.id);
+    removed.push(`${title} (${fmtWhen_(item)})`);
+  }
+
+  console.log(`[CANCEL_RANGE] ${startDate}~${endDate} 정규수업 ${removed.length}건 제거` +
+    (removed.length ? ':\n- ' + removed.join('\n- ') : ''));
+  return {
+    grade: targetLabel,
+    kind: '기간 정규수업 정리',
+    title: `${ev.title || '정규수업 정리'} (${removed.length}건 제거)`,
+    when: `${startDate}~${endDate}`
+  };
 }
 
 function applyDelete_(calId, grade, ev, isPersonal) {

@@ -26,6 +26,10 @@ const AUDIT_SINCE_TS = '1794812460.000000'; // 2026-11-16T16:01:00+09:00
 const CLEANING_MIGRATE_KEY = 'CLEANING_MIGRATE_VERSION';
 const CLEANING_MIGRATE_VERSION = '2026-11-26-v2';
 
+// 2026-2 기말시험 주간(12/8 화 ~ 12/11 금) 시험 외 정규수업 일괄 제거 1회 키
+const FINALS_CLEANUP_KEY = 'FINALS_CLEANUP_VERSION';
+const FINALS_CLEANUP_VERSION = '2026-12-08-v1';
+
 // ───────────────────────────── 실행 버튼용 ─────────────────────────────
 
 /** ▶ 확인 필요 목록 전체를 다시 처리합니다. */
@@ -80,6 +84,20 @@ function autoReprocessIfCodeChanged_(ctx, run) {
   // 1) 기존 공유 캘린더 청소 일정 정리 → 본인 당번만 개인 캘린더로 이관·복구 (1회)
   if (props.getProperty(CLEANING_MIGRATE_KEY) !== CLEANING_MIGRATE_VERSION) {
     migrateCleaningEventsOnce_(ctx, run);
+  }
+
+  // 1-b) 2026-2 기말시험 주간(12/8 화 ~ 12/11 금) 시험 외 정규수업 1회 정리
+  if (props.getProperty(FINALS_CLEANUP_KEY) !== FINALS_CLEANUP_VERSION) {
+    const sharedCalId = getSharedCalendarId_();
+    if (sharedCalId) {
+      const res = applyCancelRange_(sharedCalId, 1, {
+        title: '기말시험 주간 정규수업 정리',
+        startDate: '2026-12-08',
+        endDate: '2026-12-11'
+      }, false);
+      props.setProperty(FINALS_CLEANUP_KEY, FINALS_CLEANUP_VERSION);
+      notifyOwner_(ctx, `🧹 [기말시험 주간 반영 완료] ${res.title} (${res.when})`);
+    }
   }
 
   // 2) 11/16 16:01 이후 공지 수신 현황 점검 및 미반영 공지(11/26 겨울방학 공지 등) 1회 자동 반영
