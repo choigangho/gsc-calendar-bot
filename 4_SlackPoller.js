@@ -55,7 +55,7 @@ function pollSlack_() {
   if (!c) return;
 
   // 2) 슬랙 동기화 (미니 에이전트 컨텍스트: 정규 시간표 + 실제 캘린더 일정 스냅샷)
-  const run = { startedAt: Date.now(), geminiCalls: 0 };
+  const run = { startedAt: Date.now(), geminiCalls: 0, calendarChanged: false };
   let timetable = null;
   let calendarSnapshot = null;
   const ctx = {
@@ -63,7 +63,7 @@ function pollSlack_() {
     ownerGrade: getOwnerAcademicGrade_(c.props),
     getTimetable: function () { return timetable || (timetable = buildTimetableContext_()); },
     getCalendarSnapshot: function () { return calendarSnapshot || (calendarSnapshot = buildCalendarSnapshotContext_()); },
-    invalidateSnapshot: function () { calendarSnapshot = null; }
+    invalidateSnapshot: function () { calendarSnapshot = null; run.calendarChanged = true; }
   };
 
   // 일정 처리 코드 변경 시 확인 필요 목록 자동 재처리 + 1회성 누락 공지 점검
@@ -84,14 +84,21 @@ function pollSlack_() {
       for (const msg of messages) {
         if (outOfBudget_(run)) {
           console.log('이번 실행의 처리 한도에 도달했습니다. 나머지는 다음 실행에서 이어서 처리합니다.');
-          return;
+          break;
         }
         if (handleMessage_(ctx, channelId, msg)) run.geminiCalls++;
         c.props.setProperty(stateKey, msg.ts); // 처리한 메시지까지만 커밋
       }
+      if (outOfBudget_(run)) break;
     } catch (e) {
       console.warn(`[${channelId}] 채널 폴링 실패(다른 채널은 계속 진행): ${e.message}`);
     }
+  }
+
+  // 3) 슬랙 공지로 마스터 캘린더가 변경됐으면 공유 캘린더('GSC')에 지연 없이 즉시 미러링
+  if (run.calendarChanged) {
+    const mirrorReport = mirrorNow_(c.ownerEmail);
+    if (mirrorReport.length) console.log(mirrorReport.join('\n'));
   }
 }
 

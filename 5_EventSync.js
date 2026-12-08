@@ -29,9 +29,9 @@ function syncMessage_(ctx, channelId, msg) {
     throw new Error('Gemini 출력 형식 오류: ' + formatErrors.map(x => x.problem).join(' / '));
   }
 
-  // 2) 이 메시지로 전에 만든 일정 정리 (1학년 공유 캘린더 + 개인 캘린더)
-  const sharedCalId = getSharedCalendarId_();
-  if (sharedCalId) removePreviousSync_(sharedCalId, slackKey, 1);
+  // 2) 이 메시지로 전에 만든 일정 정리 (마스터 캘린더 + 개인 캘린더)
+  const workCalId = getWorkCalendarId_();
+  if (workCalId) removePreviousSync_(workCalId, slackKey, 1);
   removePreviousSync_(getPersonalCalendarId_(), slackKey, null);
 
   const applied = [];
@@ -69,8 +69,8 @@ function syncMessage_(ctx, channelId, msg) {
 
     if (scope === 'PERSONAL') {
       applied.push(applyEvent_(getPersonalCalendarId_(), null, ev, slackKey, link, source, true));
-    } else if (sharedCalId) {
-      applied.push(applyEvent_(sharedCalId, 1, ev, slackKey, link, source, false));
+    } else if (workCalId) {
+      applied.push(applyEvent_(workCalId, 1, ev, slackKey, link, source, false));
     }
   }
   return { applied: applied, reason: extraction.summaryReason };
@@ -101,6 +101,7 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
   const ownerNames = (c.ownerKeywords || DEFAULT_OWNER_KEYWORDS).join(', ');
 
   const calendarSnapshot = ctx.getCalendarSnapshot ? ctx.getCalendarSnapshot() : buildCalendarSnapshotContext_();
+  const learnedCorrections = typeof buildCorrectionsContext_ === 'function' ? buildCorrectionsContext_() : '';
 
   const systemPrompt = [
     '당신은 영진전문대학교 글로벌시스템융합과(GSC) 24시간 자율 캘린더 관리 AI 에이전트입니다. 슬랙 공지사항, 카톡에서 복붙한 공지, 관리자의 자연어 지시/메모를 현재 실제 구글 캘린더 상태와 대조하여 "GSC" 공유 캘린더 또는 관리자 개인 캘린더를 정확하게 관리합니다.',
@@ -157,8 +158,9 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     '- 이미 공지된 보강·시험·행사 일정의 취소: action="DELETE" (정규 수업 휴강은 CANCEL_CLASS).',
     '- **나와의 채팅(isMyDirectMemo=true) 처리 규칙**: @ 접두어 없이도 관리자가 자유롭게 카톡 공지를 복붙하거나 자연어로 지시할 수 있습니다. 일정과 무관한 단순 메모/잡담이면 hasAnySchedule=false로 조용히 무시하고, "개인 일정/내 캘린더/병원/약속" 등 개인 용무는 scope="PERSONAL", 학과 공지·시험·보강·기간 정리 지시는 scope="SHARED"로 판단하세요.',
     '- **기간 일괄 정규수업 정리 (관리자 직접 지시 전용)**: isMyDirectMemo=true에서 "12/8~12/11 시험 빼고 정규수업 전부 삭제/휴강"처럼 특정 기간의 정규 수업을 한꺼번에 비우라고 지시한 경우에만 action="CANCEL_RANGE", isAllDay=true, startDate~endDate로 추출하세요. 일반 공지 채널에서는 절대 CANCEL_RANGE를 쓰지 마세요.',
-    '- 보강, 시험, 마감, 청소 당번 등 중요 일정은 isImportantReminder: true 로 설정하세요.'
-  ].join('\n');
+    '- 보강, 시험, 마감, 청소 당번 등 중요 일정은 isImportantReminder: true 로 설정하세요.',
+    learnedCorrections ? '\n' + learnedCorrections : ''
+  ].filter(Boolean).join('\n');
 
   const userParts = [{ text: `다음 슬랙 메시지(및 첨부 이미지)를 분석하여 1학년 일정 JSON으로 추출해 주세요:\n\n${announcementText}` }]
     .concat(buildImageParts_(msg, c.slackToken));
@@ -252,7 +254,7 @@ function buildCalendarSnapshotContext_() {
   const now = Date.now();
   const timeMin = new Date(now - 7 * 86400 * 1000).toISOString();
   const timeMax = new Date(now + 45 * 86400 * 1000).toISOString();
-  const calId = getSharedCalendarId_();
+  const calId = getWorkCalendarId_();
   if (!calId) return '(캘린더 없음)';
   const items = listEvents_(calId, { timeMin: timeMin, timeMax: timeMax })
     .filter(ev => ev.status !== 'cancelled' && (ev.summary || '').trim())
@@ -275,7 +277,7 @@ function buildTimetableContext_() {
   const now = Date.now();
   const timeMin = new Date(now - 14 * 86400 * 1000).toISOString();
   const timeMax = new Date(now + 21 * 86400 * 1000).toISOString();
-  const calId = getSharedCalendarId_();
+  const calId = getWorkCalendarId_();
   const lines = [];
   if (calId) {
     const seen = {};

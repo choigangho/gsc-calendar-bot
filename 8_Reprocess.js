@@ -92,14 +92,15 @@ function autoReprocessIfCodeChanged_(ctx, run) {
 
   // 1-b) 2026-2 기말시험 주간(12/8 화 ~ 12/11 금) 시험 외 정규수업 1회 정리
   if (props.getProperty(FINALS_CLEANUP_KEY) !== FINALS_CLEANUP_VERSION) {
-    const sharedCalId = getSharedCalendarId_();
-    if (sharedCalId) {
-      const res = applyCancelRange_(sharedCalId, 1, {
+    const workCalId = getWorkCalendarId_();
+    if (workCalId) {
+      const res = applyCancelRange_(workCalId, 1, {
         title: '기말시험 주간 정규수업 정리',
         startDate: '2026-12-08',
         endDate: '2026-12-11'
       }, false);
       props.setProperty(FINALS_CLEANUP_KEY, FINALS_CLEANUP_VERSION);
+      if (ctx.invalidateSnapshot) ctx.invalidateSnapshot();
       notifyOwner_(ctx, `🧹 [기말시험 주간 반영 완료] ${res.title} (${res.when})`);
     }
   }
@@ -144,7 +145,7 @@ function autoReprocessIfCodeChanged_(ctx, run) {
  * 캘린더 이력에서 본인 일정을 못 찾으면 최근 90일 슬랙 공지의 청소 글(이미지/PDF 포함)에서 직접 재추출합니다.
  */
 function migrateCleaningEventsOnce_(ctx, run) {
-  const sharedCalId = getSharedCalendarId_();
+  const sharedCalId = getWorkCalendarId_();
   const personalCalId = getPersonalCalendarId_();
   if (!sharedCalId) return;
 
@@ -308,7 +309,7 @@ function runNov26AuditOnce_(ctx, run) {
 /** 해당 슬랙 메시지로 생성·연결·휴강 처리된 일정이 이미 있는지 확인합니다 (1학년 공유 + 개인 캘린더). */
 function hasExistingSync_(slackKey) {
   const sk = srcKey_(slackKey);
-  const cals = [getSharedCalendarId_(), getPersonalCalendarId_()].filter(Boolean);
+  const cals = [getWorkCalendarId_(), getPersonalCalendarId_()].filter(Boolean);
   for (const calId of cals) {
     if (listEvents_(calId, { privateExtendedProperty: 'slackKey=' + slackKey, singleEvents: false }).some(e => e.status !== 'cancelled')) return true;
     if (listEvents_(calId, { privateExtendedProperty: sk + '=1', singleEvents: false }).some(e => e.status !== 'cancelled')) return true;
@@ -453,7 +454,7 @@ function migrateSourceFormat_(ctx) {
   const timeMax = new Date(Date.now() + 365 * 86400 * 1000).toISOString();
   let updated = 0;
   const samples = [];
-  const calId = getSharedCalendarId_();
+  const calId = getWorkCalendarId_();
   if (calId) {
     for (const ev of listEvents_(calId, { timeMin: timeMin, timeMax: timeMax })) {
       if (ev.status === 'cancelled' || ev.recurringEventId) continue;

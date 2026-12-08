@@ -14,7 +14,8 @@
 | 실행 | Apps Script 시간 트리거 `pollSlack`, 5분마다 `@HEAD` 실행 |
 | 구독 웹앱 | `3_WebApp.js` + `Index.html` (단일 `GSC` 캘린더 구독, `INVITE_CODE` 선택) |
 | LLM | Gemini 5단 폴백 체인 (`gemini-3.6-flash` → `3.5-flash-lite` → `3.8-flash` → `2.5-flash` → `2.5-flash-lite`) |
-| 공유 캘린더 (`GSC`) | `242f38cd3bdd94195bf3f9b67572fe96bfe3c64e4d7527288200d5331117b2d7@group.calendar.google.com` |
+| 공유 캘린더 (`GSC`) | `242f38cd3bdd94195bf3f9b67572fe96bfe3c64e4d7527288200d5331117b2d7@group.calendar.google.com` (구독자 배포용 · `writer` 색상 유지 · 마스터에서 단방향 미러링) |
+| 마스터 캘린더 (`GSC (편집용)`) | 비공개 관리자 전용 (`MASTER_CALENDAR_ID` 자동 생성 · GUI 자유 수정/삭제 + 봇 작업 공간) |
 | 개인 캘린더 | `primary` (청소 당번·개인 일정 전용, 공유 캘린더에 타인 실명 절대 금지) |
 | 슬랙 공지 채널 | `C0B068U7C7P` (#26학번-1학년-공지사항), `C0A4YETPNDP` (#공지사항) |
 | 관리자 나와의 채팅 | `D0AJ30YMW1L` (`@` 접두어 없이 자연어 지시·카톡 공지 복붙 가능, 봇 발송 메시지 이중 차단) |
@@ -28,7 +29,7 @@
 - `4_SlackPoller.js`: 5분 폴링, 락, 채널별 오류 격리, 재시도 큐, `BOT_SENT_TS` 자기루프 방지, 공지 채널 '일정 없음' 가시화
 - `5_EventSync.js`: 24시간 미니 에이전트 핵심 — 실제 `GSC` 캘린더 스냅샷(-7일~+45일) 주입, 이미지·PDF(8MB) 분석, 교시→시각 계산, `CREATE_OR_UPDATE`/`CANCEL_CLASS`/`MOVE`/`DELETE`/`CANCEL_RANGE`(관리자 DM 전용), 청소 개인 분리
 - `6_Migration.js`: v1→v2 이관 스크립트
-- `7_Guard.js`: `GSC` 공유 캘린더 변조·타인 추가 자동 복구 가드
+- `7_Guard.js`: 관리자 전용 마스터(`GSC (편집용)`) → 공유(`GSC`) 단방향 미러링, 지인 실수 자동 복구, 운영자 GUI 수정 감지 및 AI 교정 학습(`LEARNED_CORRECTIONS`)
 - `8_Reprocess.js`: `NEEDS_REVIEW` 자동 재처리, 1회성 점검/정리 훅
 
 ## 3. 보안 및 설계 불변 원칙

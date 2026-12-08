@@ -10,6 +10,7 @@
 const ENTRY_YEAR = 2026; // 26학번
 const TZ = 'Asia/Seoul';
 const DEFAULT_CALENDAR_ID_GRADE_1 = '242f38cd3bdd94195bf3f9b67572fe96bfe3c64e4d7527288200d5331117b2d7@group.calendar.google.com';
+const MASTER_CALENDAR_SUMMARY = 'GSC (편집용)';
 const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 const GEMINI_FALLBACK_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 const DEFAULT_OWNER_KEYWORDS = ['최강호', '2623123']; // Script Properties의 OWNER_NAME / OWNER_STUDENT_ID로 확장 가능
@@ -81,10 +82,21 @@ function requireOwner_() {
   }
 }
 
-/** 1학년 공유 캘린더 ID */
+/** 1학년 공유 캘린더 ID (구독자 배포용 GSC) */
 function getSharedCalendarId_() {
   const props = PropertiesService.getScriptProperties();
   return props.getProperty('CALENDAR_ID_1') || DEFAULT_CALENDAR_ID_GRADE_1;
+}
+
+/** 관리자 전용 비공개 마스터 캘린더 ID (GUI 자유 편집 + 봇 작업 공간) */
+function getMasterCalendarId_() {
+  const props = PropertiesService.getScriptProperties();
+  return props.getProperty('MASTER_CALENDAR_ID') || '';
+}
+
+/** 봇과 운영자가 실제로 읽고 쓰는 작업 캘린더 ID (마스터 준비 전에는 공유 캘린더로 폴백) */
+function getWorkCalendarId_() {
+  return getMasterCalendarId_() || getSharedCalendarId_();
 }
 
 /** 관리자 개인 기본 캘린더 ID (청소 당번 등 개인 일정용) */
