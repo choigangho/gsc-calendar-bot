@@ -213,15 +213,20 @@ function isCandidate_(msg, channelId, props) {
   return text.length >= 4 || hasFiles;
 }
 
+/** 반영된 일정이 있으면 스냅샷을 무효화(즉시 미러링 대상 표시 포함)하고 결과를 알립니다. */
+function finishMessageSync_(ctx, channelId, ts, result) {
+  if (result && result.applied && result.applied.length && ctx.invalidateSnapshot) {
+    ctx.invalidateSnapshot(); // 캘린더가 바뀌었으므로 다음 메시지는 최신 스냅샷으로 판단
+  }
+  notifyOwnerResult_(ctx, channelId, ts, result);
+}
+
 /** 메시지 하나를 처리합니다. 예외를 던지지 않고, Gemini를 호출했으면 true를 반환합니다. */
 function handleMessage_(ctx, channelId, msg) {
   if (!isCandidate_(msg, channelId, ctx.c.props)) return false;
   try {
     const result = syncMessage_(ctx, channelId, msg);
-    if (result && result.applied && result.applied.length && ctx.invalidateSnapshot) {
-      ctx.invalidateSnapshot(); // 캘린더가 바뀌었으므로 다음 메시지는 최신 스냅샷으로 판단
-    }
-    notifyOwnerResult_(ctx, channelId, msg.ts, result);
+    finishMessageSync_(ctx, channelId, msg.ts, result);
   } catch (e) {
     console.error(`[${channelId}] ts=${msg.ts} 처리 실패, 재시도 큐에 넣습니다: ${e.message}`);
     updateRetryQueue_(ctx.c.props, channelId, q => {
@@ -245,7 +250,7 @@ function processRetryQueue_(ctx, channelId, run) {
       if (msg && isCandidate_(msg, channelId, ctx.c.props)) {
         run.geminiCalls++;
         const result = syncMessage_(ctx, channelId, msg);
-        notifyOwnerResult_(ctx, channelId, ts, result);
+        finishMessageSync_(ctx, channelId, ts, result);
       }
       delete queue[ts]; // 성공했거나, 원문이 삭제됨
     } catch (e) {

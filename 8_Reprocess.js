@@ -349,7 +349,7 @@ function reprocessKeys_(ctx, keys, label, run) {
       }
       if (run) run.geminiCalls++;
       const result = syncMessage_(ctx, channelId, msg);
-      notifyOwnerResult_(ctx, channelId, ts, result);
+      finishMessageSync_(ctx, channelId, ts, result);
       const skippedCount = result.applied.filter(a => a.skipped).length;
       results.push(skippedCount
         ? `• ⚠️ 아직 건너뜀 ${skippedCount}건 (<${link}|원문>)`
