@@ -29,13 +29,14 @@ function syncMessage_(ctx, channelId, msg) {
     throw new Error('Gemini 출력 형식 오류: ' + formatErrors.map(x => x.problem).join(' / '));
   }
 
-  // 2) 이 메시지로 전에 만든 일정 정리 (마스터 캘린더 + 개인 캘린더)
+  // 2) 이 메시지로 전에 만든 일정 정리 (hasAnySchedule=true이고 추출된 일정이 있을 때만 기존 일정 교체)
+  const applied = [];
+  if (!extraction.hasAnySchedule || !checked.length) {
+    return { applied: applied, reason: extraction.summaryReason };
+  }
   const workCalId = getWorkCalendarId_();
   if (workCalId) removePreviousSync_(workCalId, slackKey, 1);
   removePreviousSync_(getPersonalCalendarId_(), slackKey, null);
-
-  const applied = [];
-  if (!extraction.hasAnySchedule) return { applied: applied, reason: extraction.summaryReason };
   const source = sourceText_(ctx.c, channelId, msg.ts, link);
 
   // 3) 취소 → 휴강 → 변경 → 추가 순서로 반영
@@ -100,7 +101,8 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
   const msgKst = Utilities.formatDate(new Date(parseFloat(msg.ts) * 1000), TZ, "yyyy-MM-dd'T'HH:mm:ss'+09:00' (EEEE)");
   const ownerNames = (c.ownerKeywords || DEFAULT_OWNER_KEYWORDS).join(', ');
 
-  const calendarSnapshot = ctx.getCalendarSnapshot ? ctx.getCalendarSnapshot() : buildCalendarSnapshotContext_();
+  const slackKey = channelId + ':' + msg.ts;
+  const calendarSnapshot = buildCalendarSnapshotContext_(slackKey);
   const learnedCorrections = typeof buildCorrectionsContext_ === 'function' ? buildCorrectionsContext_() : '';
 
   const systemPrompt = [
@@ -110,7 +112,8 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     `관리자 본인 식별 키워드(이름/학번): 【${ownerNames}】`,
     '',
     '[현재 GSC 캘린더 실제 등록 일정 (최근 7일 ~ 향후 45일)]',
-    '- 변경(MOVE)·취소(DELETE)·중복 확인 시 아래 실제 캘린더의 날짜·시간·제목을 직접 참조해 정확히 매칭하세요.',
+    '- 아래 목록은 변경(MOVE)·취소(DELETE) 시 원래 일정을 찾기 위한 참고용입니다.',
+    '- **주의**: 새 공지/PDF에 적힌 일정이 아래 목록에 비슷하게 보이더라도 "이미 등록됐다"며 절대 생략하지 마세요! 중복 방지는 코드가 자동으로 처리하므로, 공지·PDF에 적힌 모든 날짜의 일정을 빠짐없이 전부 events에 출력하세요.',
     calendarSnapshot,
     '',
     '[0. 출력 형식 규칙]',
@@ -252,14 +255,22 @@ function buildImageParts_(msg, slackToken) {
 }
 
 /** 현재 GSC 캘린더의 실제 일정(최근 7일 ~ 향후 45일)을 미니 에이전트용 컨텍스트로 만듭니다. */
-function buildCalendarSnapshotContext_() {
+function buildCalendarSnapshotContext_(excludeSlackKey) {
   const now = Date.now();
   const timeMin = new Date(now - 7 * 86400 * 1000).toISOString();
   const timeMax = new Date(now + 45 * 86400 * 1000).toISOString();
   const calId = getWorkCalendarId_();
   if (!calId) return '(캘린더 없음)';
+  const excludeSrc = excludeSlackKey ? srcKey_(excludeSlackKey) : '';
   const items = listEvents_(calId, { timeMin: timeMin, timeMax: timeMax })
-    .filter(ev => ev.status !== 'cancelled' && (ev.summary || '').trim())
+    .filter(ev => {
+      if (ev.status === 'cancelled' || !(ev.summary || '').trim()) return false;
+      if (excludeSlackKey) {
+        const priv = privOf_(ev);
+        if (priv.slackKey === excludeSlackKey || priv[excludeSrc] === '1') return false;
+      }
+      return true;
+    })
     .sort((a, b) => {
       const ta = a.start.dateTime || (a.start.date + 'T00:00:00+09:00');
       const tb = b.start.dateTime || (b.start.date + 'T00:00:00+09:00');

@@ -36,7 +36,7 @@ const CAL_RENAME_VERSION = '2026-12-08-gsc';
 
 // 2026-12-21 18:56 동계 특강 PDF 공지(1/18 이후 누락분 포함) 1회 자동 재처리 키
 const REPROCESS_1221_KEY = 'REPROCESS_1221_PDF_VERSION';
-const REPROCESS_1221_VERSION = '2026-12-21-v1';
+const REPROCESS_1221_VERSION = '2026-12-21-v2';
 const REPROCESS_1221_TARGET = 'C0B068U7C7P:1797847013.149719';
 
 // ───────────────────────────── 실행 버튼용 ─────────────────────────────
