@@ -34,6 +34,11 @@ const FINALS_CLEANUP_VERSION = '2026-12-08-v1';
 const CAL_RENAME_KEY = 'CAL_RENAME_VERSION';
 const CAL_RENAME_VERSION = '2026-12-08-gsc';
 
+// 2026-12-21 18:56 동계 특강 PDF 공지(1/18 이후 누락분 포함) 1회 자동 재처리 키
+const REPROCESS_1221_KEY = 'REPROCESS_1221_PDF_VERSION';
+const REPROCESS_1221_VERSION = '2026-12-21-v1';
+const REPROCESS_1221_TARGET = 'C0B068U7C7P:1797847013.149719';
+
 // ───────────────────────────── 실행 버튼용 ─────────────────────────────
 
 /** ▶ 확인 필요 목록 전체를 다시 처리합니다. */
@@ -116,6 +121,12 @@ function autoReprocessIfCodeChanged_(ctx, run) {
       props.setProperty(CAL_RENAME_KEY, CAL_RENAME_VERSION);
       console.log('✅ 캘린더 이름을 "GSC"로 변경했습니다.');
     }
+  }
+
+  // 1-d) 2026-12-21 18:56 동계 특강 PDF 공지 1회 자동 재처리 (1/18 이후 전체 주차 반영)
+  if (props.getProperty(REPROCESS_1221_KEY) !== REPROCESS_1221_VERSION && !outOfBudget_(run)) {
+    reprocessKeys_(ctx, [REPROCESS_1221_TARGET], '⟳ 12/21 동계특강 PDF 전체 재처리', run);
+    props.setProperty(REPROCESS_1221_KEY, REPROCESS_1221_VERSION);
   }
 
   // 2) 11/16 16:01 이후 공지 수신 현황 점검 및 미반영 공지(11/26 겨울방학 공지 등) 1회 자동 반영

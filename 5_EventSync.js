@@ -123,6 +123,8 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     '',
     '[1. 대상 학년 및 공유(SHARED) / 개인(PERSONAL) 분류 규칙 — 매우 중요]',
     '- 이 봇은 **1학년(26학번) 전용**입니다. 2학년·3학년만 해당하는 공지는 hasAnySchedule=false, events=[]로 두고 summaryReason에 "2·3학년 전용 공지"라고 적으세요.',
+    '- **첨부 PDF·다주차 시간표 완전 추출 규칙 (매우 중요)**: 첨부 PDF나 이미지가 여러 페이지이거나 여러 주(12월~2월 등)에 걸친 특강·수업 시간표인 경우, 앞부분만 뽑고 멈추지 말고 **모든 페이지·모든 주차·모든 날짜를 끝까지 하나도 빠뜨리지 말고** 개별 일정으로 전부 추출하세요.',
+    '- **종일 일정 → 상세 시간 일정 대체**: 현재 캘린더에 이미 같은 특강의 대략적인 종일 일정(예: `📚 AWS 특강`, `📚 웹서비스 특강 2차`, `📚 Simple AI Agent…` 등)이 있더라도, 새 공지/PDF에 구체적인 시작·종료 시각이 나왔다면 "이미 있다"고 생략하지 말고 모든 날짜의 시간 일정을 빠짐없이 추출하세요. 기존 종일 배너가 상세 시간 일정으로 대체되면 기존 종일 일정은 action="DELETE"로 함께 정리해도 됩니다.',
     '- **첨부 이미지(시간표 표 등)와 본문 텍스트가 충돌할 때**: 본문에 "장소 변경", "시간 변경" 같은 정정이 적혀 있으면 항상 본문 텍스트를 최신 정보로 우선 적용하세요.',
     '- **전 학년·유학생 통합 시험표 이미지**: 아래 [현재 1학년 캘린더 정규 시간표]에 있는 1학년 과목(또는 1학년으로 명시된 행)만 선별해 추출하고, 타학년·유학생 전용 과목은 제외하세요.',
     '- 1학년 전체 또는 전 학년 공통 공지는 scope="SHARED"로 지정하세요.',
@@ -162,7 +164,7 @@ function extractEventsWithGemini_(ctx, channelId, msg) {
     learnedCorrections ? '\n' + learnedCorrections : ''
   ].filter(Boolean).join('\n');
 
-  const userParts = [{ text: `다음 슬랙 메시지(및 첨부 이미지)를 분석하여 1학년 일정 JSON으로 추출해 주세요:\n\n${announcementText}` }]
+  const userParts = [{ text: `다음 슬랙 메시지 및 첨부 이미지/PDF 전체 페이지를 끝까지 빠짐없이 분석하여 1학년 일정 JSON으로 추출해 주세요:\n\n${announcementText}` }]
     .concat(buildImageParts_(msg, c.slackToken));
 
   return geminiGenerate_(c, {
